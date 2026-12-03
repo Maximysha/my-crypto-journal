@@ -1,0 +1,2439 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TMM Terminal — Крипто-дневник сделок</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            tmm: {
+              bg: '#050505',
+              card: '#0c0c0d',
+              panel: '#121214',
+              hover: '#18181b',
+              border: '#202024',
+              text: '#e4e4e7',
+              muted: '#8a8a93',
+              green: '#22c55e',
+              greenBg: '#12291c',
+              red: '#ef4444',
+              redBg: '#2b1518',
+              redText: '#f87171',
+              blue: '#0ea5e9',
+              gold: '#eab308'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { background: #050505; color: #e4e4e7; font-family: 'Inter', sans-serif; font-size: 13px; overflow-x: hidden; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #09090b; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+    .nav-item.active { color: #ffffff; border-bottom: 2px solid #22c55e; background: rgba(34,197,94,0.06); }
+    .dropdown-menu { display: none; }
+    .dropdown:hover .dropdown-menu, .dropdown.open .dropdown-menu { display: block; }
+    .tag-pill { background: #141417; border: 1px solid #27272a; border-radius: 9999px; padding: 2px 8px; font-size: 11px; color: #d4d4d8; white-space: nowrap; }
+    .screener-pill { background: #09090b; border: 1px solid #232328; border-radius: 4px; padding: 1px 6px; font-size: 10px; color: #a1a1aa; font-family: 'JetBrains Mono', monospace; }
+    .pnl-pill-pos { background: #166534; color: #dcfce7; border-radius: 9999px; padding: 2px 8px; font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 11px; }
+    .pnl-pill-neg { background: #3b1d20; color: #fca5a5; border-radius: 9999px; padding: 2px 8px; font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 11px; }
+    .side-long { background: #14532d; color: #4ade80; border-radius: 9999px; padding: 2px 9px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; }
+    .side-short { background: #3a1a1e; color: #f87171; border-radius: 9999px; padding: 2px 9px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; }
+    .tf-btn.active { background: #27272a; color: #ffffff; border-color: #3f3f46; }
+    .tool-btn.active { background: #22c55e22; color: #22c55e; border-color: #22c55e66; }
+    .recording-pulse { animation: pulseRec 1.1s infinite; color: #ef4444 !important; }
+    @keyframes pulseRec { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-tmm-green/30 selection:text-white">
+
+  <!-- ==================== TOP BAR ==================== -->
+  <header class="sticky top-0 z-40 h-11 bg-[#08080a] border-b border-tmm-border px-3 flex items-center justify-between gap-2 select-none">
+    <!-- Left: Brand + Primary Nav -->
+    <div class="flex items-center gap-1 h-full">
+      <button onclick="switchTab('summary')" class="flex items-center gap-1.5 pr-3 mr-1 border-r border-tmm-border cursor-pointer">
+        <span class="font-mono font-bold text-tmm-green text-base tracking-tighter">TMM</span>
+        <span class="hidden md:inline text-[9px] leading-tight text-tmm-muted uppercase tracking-wider text-left">Trader<br/>Terminal</span>
+      </button>
+
+      <button id="nav-summary" onclick="switchTab('summary')" class="nav-item active h-full px-3 text-xs font-medium text-tmm-muted hover:text-white transition cursor-pointer">Сводка</button>
+      <button id="nav-trades" onclick="switchTab('trades')" class="nav-item h-full px-3 text-xs font-medium text-tmm-muted hover:text-white transition cursor-pointer">Мои сделки</button>
+
+      <!-- Journal Dropdown -->
+      <div class="dropdown relative h-full flex items-center">
+        <button id="nav-journal" onclick="openJournalLevel('year')" class="nav-item h-full px-3 text-xs font-medium text-tmm-muted hover:text-white transition flex items-center gap-1 cursor-pointer">
+          Журнал <i class="fa-solid fa-chevron-down text-[9px]"></i>
+        </button>
+        <div class="dropdown-menu absolute left-0 top-full w-44 bg-[#101012] border border-tmm-border rounded-b-lg shadow-2xl py-1 z-50">
+          <button onclick="openJournalLevel('year')" class="w-full text-left px-3 py-2 text-xs text-tmm-text hover:bg-tmm-hover cursor-pointer">Текущий год</button>
+          <button onclick="openJournalLevel('month')" class="w-full text-left px-3 py-2 text-xs text-tmm-text hover:bg-tmm-hover cursor-pointer">Текущий месяц</button>
+          <button onclick="openJournalLevel('week')" class="w-full text-left px-3 py-2 text-xs text-tmm-text hover:bg-tmm-hover cursor-pointer">Текущая неделя</button>
+          <button onclick="openJournalLevel('day')" class="w-full text-left px-3 py-2 text-xs text-tmm-text hover:bg-tmm-hover cursor-pointer">Текущий день</button>
+        </div>
+      </div>
+
+      <button id="nav-coach" onclick="switchTab('coach')" class="nav-item h-full px-3 text-xs font-medium text-tmm-muted hover:text-white transition cursor-pointer">ИИ-Коуч</button>
+      <button id="nav-notes" onclick="switchTab('notes')" class="nav-item h-full px-3 text-xs font-medium text-tmm-muted hover:text-white transition cursor-pointer">Заметки</button>
+
+      <!-- Menu Dropdown -->
+      <div class="dropdown relative h-full flex items-center">
+        <button id="nav-menu" class="nav-item h-full px-3 text-xs font-medium text-tmm-muted hover:text-white transition flex items-center gap-1 cursor-pointer">
+          Меню <i class="fa-solid fa-chevron-down text-[9px]"></i>
+        </button>
+        <div class="dropdown-menu absolute left-0 top-full w-56 bg-[#101012] border border-tmm-border rounded-b-lg shadow-2xl py-1 z-50">
+          <button onclick="switchTab('apis')" class="w-full text-left px-3 py-2 text-xs text-tmm-text hover:bg-tmm-hover flex items-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-key text-tmm-green w-4"></i> API-ключи и Биржи
+          </button>
+          <button onclick="switchTab('risk')" class="w-full text-left px-3 py-2 text-xs text-tmm-text hover:bg-tmm-hover flex items-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-shield-halved text-tmm-gold w-4"></i> Риск-менеджмент
+          </button>
+          <button onclick="switchTab('settings')" class="w-full text-left px-3 py-2 text-xs text-tmm-text hover:bg-tmm-hover flex items-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-sliders text-tmm-blue w-4"></i> Настройки и Бэкап
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center: World Sessions + Fear & Greed -->
+    <div class="hidden xl:flex items-center gap-2">
+      <div class="flex items-center bg-[#040405] border border-tmm-border rounded-md px-3 py-1 gap-4 text-[11px]">
+        <span id="sess-us" class="flex items-center gap-1.5 text-tmm-muted"><span class="w-1.5 h-1.5 rounded-full bg-zinc-600"></span>США</span>
+        <span id="sess-eu" class="flex items-center gap-1.5 text-tmm-muted"><span class="w-1.5 h-1.5 rounded-full bg-tmm-green"></span>Европа</span>
+        <span id="sess-asia" class="flex items-center gap-1.5 text-tmm-muted"><span class="w-1.5 h-1.5 rounded-full bg-zinc-600"></span>Азия</span>
+      </div>
+      <div class="flex items-center gap-1.5 bg-[#040405] border border-tmm-border rounded-md px-2.5 py-1 text-[10px] font-mono text-tmm-redText" title="Индекс страха и жадности (Crypto)">
+        <i class="fa-solid fa-gauge-high"></i><span>24</span>
+      </div>
+    </div>
+
+    <!-- Right: Server Status + Profile -->
+    <div class="flex items-center gap-2 shrink-0">
+      <div id="server-status-pill" class="hidden sm:flex items-center gap-1.5 bg-tmm-bg border border-tmm-border rounded-md px-2.5 py-1 text-[10px] font-mono text-tmm-muted" title="Статус подключения к FastAPI серверу">
+        <span id="server-status-dot" class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
+        <span id="server-status-text">Offline / Demo</span>
+      </div>
+      <button onclick="switchTab('apis')" class="bg-tmm-card hover:bg-tmm-hover border border-tmm-border rounded-md px-2 py-1 text-[11px] text-tmm-muted hover:text-white flex items-center gap-1.5 cursor-pointer" title="Подключенные API ключи">
+        <span class="w-1.5 h-1.5 rounded-full bg-tmm-green"></span>
+        <span id="header-api-count">2 API</span>
+      </button>
+      <div class="flex items-center gap-1.5 pl-1">
+        <div class="w-6 h-6 rounded-full bg-zinc-800 border border-tmm-border flex items-center justify-center text-[11px] font-bold text-white">M</div>
+        <span class="hidden sm:inline text-xs font-medium">Maks</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="flex-1 p-3 max-w-[1920px] w-full mx-auto">
+
+    <!-- ==================== TAB 1: SUMMARY (СВОДКА) ==================== -->
+    <section id="tab-summary" class="space-y-3">
+      <!-- Sub-toolbar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-tmm-card border border-tmm-border rounded-lg px-3 py-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="board-select" onchange="selectBoard(this.value)" class="bg-tmm-bg border border-tmm-border rounded-md px-2.5 py-1 text-xs text-white focus:outline-none focus:border-tmm-green cursor-pointer"></select>
+          <button onclick="createNewBoard()" class="bg-tmm-bg hover:bg-tmm-hover border border-tmm-border rounded-md px-2 py-1 text-xs text-tmm-muted hover:text-white cursor-pointer" title="Создать доску">+</button>
+
+          <select id="global-period" onchange="refreshAllViews()" class="bg-tmm-bg border border-tmm-border rounded-md px-2.5 py-1 text-xs text-tmm-text focus:outline-none cursor-pointer">
+            <option value="all">Период: Вся история (без лимита)</option>
+            <option value="30">Последние 30 дней</option>
+            <option value="7">Последние 7 дней</option>
+          </select>
+
+          <select id="global-api-filter" onchange="refreshAllViews()" class="bg-tmm-bg border border-tmm-border rounded-md px-2.5 py-1 text-xs text-tmm-text focus:outline-none cursor-pointer">
+            <option value="all">API ключ: Все биржи</option>
+          </select>
+
+          <button onclick="openFiltersModal()" class="bg-tmm-bg hover:bg-tmm-hover border border-tmm-border rounded-md px-2.5 py-1 text-xs text-tmm-text flex items-center gap-1.5 cursor-pointer">
+            <span>+85 фильтров</span>
+            <span id="active-filter-badge" class="hidden bg-tmm-green text-black rounded-full px-1.5 text-[10px] font-bold">0</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="switchTab('coach')" class="bg-tmm-gold hover:bg-yellow-400 text-black font-semibold text-xs px-3 py-1 rounded-md flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-robot"></i> ИИ-Коуч
+          </button>
+          <button onclick="openWidgetsModal()" class="bg-white hover:bg-zinc-200 text-black font-semibold text-xs px-3 py-1 rounded-md flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-plus"></i> Добавить виджет
+          </button>
+          <button onclick="syncAllApis()" class="bg-tmm-bg hover:bg-tmm-hover border border-tmm-border text-xs px-2.5 py-1 rounded-md text-tmm-text flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-rotate"></i> Обновить
+          </button>
+        </div>
+      </div>
+
+      <!-- Primary TMM 2-column layout (Left: Equity + Gauge, Right: Calendar) -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-3">
+        <!-- Left 5 cols -->
+        <div class="xl:col-span-5 flex flex-col gap-3">
+          <!-- Widget: Cumulative PnL -->
+          <div class="bg-tmm-card border border-tmm-border rounded-lg p-3 flex flex-col">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-medium text-tmm-text">Кумулятивная прибыль ($)</span>
+              <span id="summary-total-pnl-badge" class="font-mono text-xs font-semibold">0 $</span>
+            </div>
+            <div class="relative h-56 w-full">
+              <canvas id="equityCurveCanvas" class="w-full h-full"></canvas>
+            </div>
+            <div class="flex items-center justify-end gap-4 mt-1 text-[10px] text-tmm-muted">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-tmm-blue"></span>Кумулятивная прибыль ($)</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zinc-600"></span>Количество сделок</span>
+            </div>
+          </div>
+
+          <!-- Widget: Winrate Gauge -->
+          <div class="bg-tmm-card border border-tmm-border rounded-lg p-3 flex flex-col flex-1">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-medium text-tmm-text">Процент плюсовых сделок</span>
+              <span id="summary-wr-sub" class="text-[11px] font-mono text-tmm-muted">0 / 0</span>
+            </div>
+            <div class="flex-1 flex items-center justify-center min-h-[210px]">
+              <canvas id="winrateGaugeCanvas" width="320" height="200"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right 7 cols: Net Profit / Net Loss Calendar -->
+        <div class="xl:col-span-7 bg-tmm-card border border-tmm-border rounded-lg p-3 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-tmm-border">
+            <div class="flex items-center gap-3">
+              <span class="text-xs font-medium text-tmm-text">Net profit/Net loss</span>
+              <div class="flex items-center bg-tmm-bg border border-tmm-border rounded-md p-0.5 text-[11px]">
+                <button id="cal-mode-detail" onclick="setCalMode('detail')" class="px-2 py-0.5 rounded text-tmm-muted cursor-pointer">Подробно</button>
+                <button id="cal-mode-total" onclick="setCalMode('total')" class="px-2 py-0.5 rounded bg-tmm-hover text-white cursor-pointer">Итог</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 text-xs">
+              <button onclick="shiftCalendarMonth(-1)" class="text-tmm-muted hover:text-white px-1 cursor-pointer"><i class="fa-solid fa-angles-left"></i></button>
+              <span id="cal-month-label" class="font-semibold min-w-[110px] text-center">Ноябрь 2026</span>
+              <button onclick="shiftCalendarMonth(1)" class="text-tmm-muted hover:text-white px-1 cursor-pointer"><i class="fa-solid fa-angles-right"></i></button>
+            </div>
+          </div>
+
+          <!-- Month KPI Row -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2.5 border-b border-tmm-border text-xs">
+            <div>
+              <div id="cal-kpi-profit" class="font-mono font-semibold text-white">0 $</div>
+              <div class="text-[10px] text-tmm-muted">Доход</div>
+            </div>
+            <div>
+              <div id="cal-kpi-loss" class="font-mono font-semibold text-tmm-redText">0 $</div>
+              <div class="text-[10px] text-tmm-muted">Убыток</div>
+            </div>
+            <div>
+              <div id="cal-kpi-net" class="font-mono font-semibold">0 $</div>
+              <div class="text-[10px] text-tmm-muted">Чистая прибыль</div>
+            </div>
+            <div>
+              <div id="cal-kpi-avg" class="font-mono font-semibold text-tmm-text">0 $</div>
+              <div class="text-[10px] text-tmm-muted">Средн. прибыль/день</div>
+            </div>
+          </div>
+
+          <!-- Days Header -->
+          <div class="grid grid-cols-7 text-center text-[11px] text-tmm-muted py-2">
+            <div>пн</div><div>вт</div><div>ср</div><div>чт</div><div>пт</div><div>сб</div><div>вс</div>
+          </div>
+
+          <!-- Calendar Grid -->
+          <div id="calendar-grid" class="grid grid-cols-7 gap-1.5 flex-1"></div>
+        </div>
+      </div>
+
+      <!-- Custom Extra Widgets Grid -->
+      <div id="custom-widgets-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+    </section>
+
+    <!-- ==================== TAB 2: MY TRADES (МОИ СДЕЛКИ) ==================== -->
+    <section id="tab-trades" class="hidden space-y-2.5">
+      <!-- Filter Toolbar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-tmm-card border border-tmm-border rounded-lg px-3 py-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-tmm-muted"></i>
+            <input id="trade-search-ticker" oninput="renderTradesTable()" placeholder="Тикер (BTC, SOL...)" class="bg-tmm-bg border border-tmm-border rounded-md pl-7 pr-2.5 py-1 text-xs text-white w-40 focus:outline-none focus:border-tmm-green" />
+          </div>
+          <select id="trade-filter-reason" onchange="renderTradesTable()" class="bg-tmm-bg border border-tmm-border rounded-md px-2.5 py-1 text-xs text-tmm-text focus:outline-none cursor-pointer">
+            <option value="all">Причина входа: Все</option>
+          </select>
+          <select id="trade-filter-side" onchange="renderTradesTable()" class="bg-tmm-bg border border-tmm-border rounded-md px-2.5 py-1 text-xs text-tmm-text focus:outline-none cursor-pointer">
+            <option value="all">Сторона: Все</option>
+            <option value="LONG">LONG</option>
+            <option value="SHORT">SHORT</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="openAddTradeModal()" class="bg-tmm-green hover:bg-emerald-400 text-black font-semibold text-xs px-3 py-1 rounded-md flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-plus"></i> Добавить сделку
+          </button>
+          <button onclick="exportTradesCSV()" class="bg-tmm-bg hover:bg-tmm-hover border border-tmm-border text-xs px-2.5 py-1 rounded-md text-tmm-text flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-file-csv"></i> Экспорт CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- Trades Table -->
+      <div class="bg-tmm-card border border-tmm-border rounded-lg overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[1250px]">
+            <thead>
+              <tr class="border-b border-tmm-border text-[11px] text-tmm-muted bg-[#09090b]">
+                <th class="py-2 px-2 w-8"></th>
+                <th class="py-2 px-2 font-medium">Тикер</th>
+                <th class="py-2 px-2 font-medium">Процент</th>
+                <th class="py-2 px-2 font-medium">API ключ</th>
+                <th class="py-2 px-2 font-medium">Причины входа</th>
+                <th class="py-2 px-2 font-medium">Доп. Информация</th>
+                <th class="py-2 px-2 font-medium">Вход</th>
+                <th class="py-2 px-2 font-medium"><i class="fa-solid fa-bolt text-tmm-gold mr-1"></i>CryptoScreener</th>
+                <th class="py-2 px-2 font-medium">От депозита</th>
+                <th class="py-2 px-2 font-medium">В сделке</th>
+                <th class="py-2 px-2 font-medium">Сторона</th>
+                <th class="py-2 px-2 font-medium">Прибыль ($)</th>
+                <th class="py-2 px-2 font-medium text-right">Объём ($)</th>
+                <th class="py-2 px-2 font-medium text-right">Комиссия</th>
+              </tr>
+            </thead>
+            <tbody id="trades-tbody" class="divide-y divide-tmm-border/60 text-xs"></tbody>
+          </table>
+        </div>
+
+        <!-- Sticky Bottom Summary Footer -->
+        <div id="trades-footer" class="bg-[#09090b] border-t border-tmm-border px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-tmm-muted"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: JOURNAL (ЖУРНАЛ 4 УРОВНЯ) ==================== -->
+    <section id="tab-journal" class="hidden space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-tmm-card border border-tmm-border rounded-lg px-3 py-2">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm text-white">Журнал</span>
+          <span class="text-xs text-tmm-muted hidden md:inline">Анализируйте торговлю с разбивкой на год / месяц / неделю / день</span>
+        </div>
+        <div class="flex items-center bg-tmm-bg border border-tmm-border rounded-md p-0.5 text-xs">
+          <button id="jl-btn-year" onclick="openJournalLevel('year')" class="px-3 py-1 rounded cursor-pointer">Год</button>
+          <button id="jl-btn-month" onclick="openJournalLevel('month')" class="px-3 py-1 rounded cursor-pointer">Месяц</button>
+          <button id="jl-btn-week" onclick="openJournalLevel('week')" class="px-3 py-1 rounded cursor-pointer">Неделя</button>
+          <button id="jl-btn-day" onclick="openJournalLevel('day')" class="px-3 py-1 rounded cursor-pointer">День</button>
+        </div>
+      </div>
+
+      <div id="journal-content"></div>
+    </section>
+
+    <!-- ==================== TAB 4: AI COACH (ИИ-КОУЧ) ==================== -->
+    <section id="tab-coach" class="hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <!-- Left: Setup Breakdown -->
+        <div class="lg:col-span-5 bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold flex items-center gap-2"><i class="fa-solid fa-robot text-tmm-gold"></i> Авто-разбор сетапов</h2>
+            <span class="text-[11px] text-tmm-muted">На основе твоих сделок</span>
+          </div>
+          <div id="coach-setups-bars" class="space-y-2.5"></div>
+          <div id="coach-key-insight" class="bg-tmm-bg border border-tmm-gold/30 rounded-lg p-3 text-xs text-tmm-text leading-relaxed"></div>
+        </div>
+
+        <!-- Right: Interactive Chat -->
+        <div class="lg:col-span-7 bg-tmm-card border border-tmm-border rounded-lg p-4 flex flex-col h-[560px]">
+          <div class="flex flex-wrap gap-1.5 pb-3 border-b border-tmm-border">
+            <button onclick="askCoach('Дай честный разбор моей торговли')" class="tag-pill hover:border-tmm-gold cursor-pointer">Дай честный разбор моей торговли</button>
+            <button onclick="askCoach('Где я сливаю больше всего?')" class="tag-pill hover:border-tmm-gold cursor-pointer">Где я сливаю больше всего?</button>
+            <button onclick="askCoach('Сравни лонги и шорты')" class="tag-pill hover:border-tmm-gold cursor-pointer">Сравни лонги и шорты</button>
+            <button onclick="askCoach('Покажи мою худшую и лучшую сделку')" class="tag-pill hover:border-tmm-gold cursor-pointer">Худшая и лучшая сделка</button>
+          </div>
+          <div id="coach-chat-log" class="flex-1 overflow-y-auto py-3 space-y-3 text-xs"></div>
+          <div class="flex gap-2 pt-2 border-t border-tmm-border">
+            <input id="coach-input" onkeydown="if(event.key==='Enter') sendCoachInput()" placeholder="Спроси коуча о своих сделках, комиссиях или сетапах..." class="flex-1 bg-tmm-bg border border-tmm-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-tmm-gold" />
+            <button onclick="sendCoachInput()" class="bg-tmm-gold hover:bg-yellow-400 text-black font-semibold px-4 rounded-lg text-xs cursor-pointer">Отправить</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: NOTES (ЗАМЕТКИ) ==================== -->
+    <section id="tab-notes" class="hidden space-y-3">
+      <div class="bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold">Новая заметка трейдера</h2>
+          <button onclick="startVoiceDictation('new-note-text', this)" class="text-xs text-tmm-muted hover:text-white flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-microphone"></i> Надиктовать голосом
+          </button>
+        </div>
+        <textarea id="new-note-text" rows="3" placeholder="Запиши мысли по рынку, состояние перед сессией или правило на завтра..." class="w-full bg-tmm-bg border border-tmm-border rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-tmm-green"></textarea>
+        <div class="flex items-center justify-between">
+          <input id="new-note-tag" placeholder="Тег (например: #психология)" class="bg-tmm-bg border border-tmm-border rounded-md px-2.5 py-1 text-xs text-white w-56 focus:outline-none" />
+          <button onclick="addGeneralNote()" class="bg-tmm-green hover:bg-emerald-400 text-black font-semibold text-xs px-4 py-1.5 rounded-md cursor-pointer">Сохранить заметку</button>
+        </div>
+      </div>
+      <div id="notes-feed-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- ==================== TAB 6: RISK MANAGEMENT ==================== -->
+    <section id="tab-risk" class="hidden space-y-3">
+      <div class="bg-tmm-card border border-tmm-border rounded-lg p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold">Деньги, оставленные на столе (Симулятор риск-менеджмента)</h2>
+            <p class="text-xs text-tmm-muted">Прогони лимиты убытков по своей истории сделок и посмотри разницу на кривой доходности.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+          <div class="bg-tmm-bg border border-tmm-border rounded-lg p-3">
+            <label class="text-[11px] text-tmm-muted block mb-1">Баланс ($)</label>
+            <input id="risk-balance" type="number" value="1000" oninput="renderRiskSimulator()" class="w-full bg-tmm-card border border-tmm-border rounded px-2 py-1 text-xs font-mono text-white" />
+          </div>
+          <div class="bg-tmm-bg border border-tmm-border rounded-lg p-3">
+            <label class="text-[11px] text-tmm-muted block mb-1">Макс. дневной убыток (%)</label>
+            <input id="risk-daily-pct" type="number" step="0.5" value="2.5" oninput="renderRiskSimulator()" class="w-full bg-tmm-card border border-tmm-border rounded px-2 py-1 text-xs font-mono text-white" />
+          </div>
+          <div class="bg-tmm-bg border border-tmm-border rounded-lg p-3">
+            <label class="text-[11px] text-tmm-muted block mb-1">Макс. убыток на сделку ($)</label>
+            <input id="risk-trade-usd" type="number" value="15" oninput="renderRiskSimulator()" class="w-full bg-tmm-card border border-tmm-border rounded px-2 py-1 text-xs font-mono text-white" />
+          </div>
+          <div class="bg-tmm-bg border border-tmm-border rounded-lg p-3">
+            <label class="text-[11px] text-tmm-muted block mb-1">Макс. плечо от депо (×)</label>
+            <input id="risk-max-x" type="number" step="0.5" value="2" oninput="renderRiskSimulator()" class="w-full bg-tmm-card border border-tmm-border rounded px-2 py-1 text-xs font-mono text-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-8 bg-tmm-bg border border-tmm-border rounded-lg p-3">
+            <div class="flex items-center justify-between text-xs mb-2">
+              <span class="text-tmm-redText font-mono" id="risk-no-rm-lbl">Без РМ: 0 $</span>
+              <span class="text-tmm-green font-mono font-semibold" id="risk-with-rm-lbl">С РМ: 0 $</span>
+            </div>
+            <div class="h-64"><canvas id="riskSimCanvas" class="w-full h-full"></canvas></div>
+          </div>
+          <div class="lg:col-span-4 bg-tmm-bg border border-tmm-border rounded-lg p-3 flex flex-col">
+            <div class="text-xs font-semibold mb-2">Заблокированные сделки</div>
+            <div id="risk-blocked-list" class="flex-1 overflow-y-auto space-y-1.5 max-h-60 text-[11px]"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 7: API KEYS ==================== -->
+    <section id="tab-apis" class="hidden space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold">Мои API-ключи (Read-Only · Безлимит)</h2>
+          <p class="text-xs text-tmm-muted">Поддерживаются Binance, Bybit, OKX, Bitget и KuCoin (USDT-M Фьючерсы).</p>
+        </div>
+        <button onclick="syncAllApis()" class="bg-tmm-green hover:bg-emerald-400 text-black font-semibold text-xs px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-rotate"></i> Синхронизировать все биржи
+        </button>
+      </div>
+
+      <!-- Symbols Scanner Input -->
+      <div class="bg-tmm-card border border-tmm-border rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 text-tmm-muted">
+          <i class="fa-solid fa-satellite-dish text-tmm-blue"></i>
+          <span>Тикеры для сканирования (для Binance Futures укажи пары, которыми торгуешь):</span>
+        </div>
+        <input type="text" id="api-sync-symbols" value="BTCUSDT, ETHUSDT, SOLUSDT, SUIUSDT, XRPUSDT, DOGEUSDT, TONUSDT" class="bg-tmm-bg border border-tmm-border rounded px-2.5 py-1 font-mono text-[11px] text-white w-full md:w-96 focus:outline-none focus:border-tmm-blue" />
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <!-- Add API Key Form -->
+        <div class="lg:col-span-5 bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-3">
+          <h3 class="text-sm font-semibold">Добавить новый ключ биржи</h3>
+          <div>
+            <label class="text-[11px] text-tmm-muted block mb-1">Биржа</label>
+            <select id="api-ex-select" onchange="togglePassphraseField()" class="w-full bg-tmm-bg border border-tmm-border rounded-md px-3 py-1.5 text-xs text-white focus:outline-none focus:border-tmm-green">
+              <option value="binance">Binance Futures</option>
+              <option value="bybit">Bybit (UTA / Linear)</option>
+              <option value="okx">OKX (требуется Passphrase)</option>
+              <option value="bitget">Bitget (требуется Passphrase)</option>
+              <option value="kucoin">KuCoin Futures (требуется Passphrase)</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-tmm-muted block mb-1">Название (метка)</label>
+            <input id="api-label-input" placeholder="Например: Binance Основной" class="w-full bg-tmm-bg border border-tmm-border rounded-md px-3 py-1.5 text-xs text-white focus:outline-none focus:border-tmm-green" />
+          </div>
+          <div>
+            <label class="text-[11px] text-tmm-muted block mb-1">API Key (только права Read-Only)</label>
+            <input id="api-key-input" placeholder="Вставь API Key" class="w-full bg-tmm-bg border border-tmm-border rounded-md px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-tmm-green" />
+          </div>
+          <div>
+            <label class="text-[11px] text-tmm-muted block mb-1">Secret Key</label>
+            <input id="api-secret-input" type="password" placeholder="Вставь Secret Key" class="w-full bg-tmm-bg border border-tmm-border rounded-md px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-tmm-green" />
+          </div>
+          <div id="api-passphrase-wrap" class="hidden">
+            <label class="text-[11px] text-tmm-gold block mb-1">API Passphrase (обязательно для OKX / Bitget / KuCoin)</label>
+            <input id="api-passphrase-input" type="password" placeholder="Кодовая фраза API" class="w-full bg-tmm-bg border border-tmm-gold/50 rounded-md px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-tmm-gold" />
+          </div>
+          <button onclick="addNewApiKey()" class="w-full bg-tmm-green hover:bg-emerald-400 text-black font-semibold text-xs py-2 rounded-md cursor-pointer transition">
+            Подключить ключ Read-Only
+          </button>
+          <p class="text-[10px] text-tmm-muted leading-relaxed">
+            <i class="fa-solid fa-lock text-tmm-green mr-1"></i> На сервере ключи шифруются алгоритмом Fernet (AES). Никогда не включай права на торговлю или вывод средств.
+          </p>
+        </div>
+
+        <!-- Connected Keys List -->
+        <div class="lg:col-span-7 bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">Подключённые биржи</h3>
+            <span id="api-total-balance" class="text-xs font-mono text-tmm-green">Баланс: 0 $</span>
+          </div>
+          <div id="api-keys-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 8: SETTINGS & BACKUP ==================== -->
+    <section id="tab-settings" class="hidden">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-4xl">
+        <div class="bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-3">
+          <h3 class="text-sm font-semibold">Настройки терминала</h3>
+          <div>
+            <label class="text-xs text-tmm-muted block mb-1">Таймфрейм графика по умолчанию</label>
+            <select id="setting-default-tf" onchange="updateAppSettings()" class="bg-tmm-bg border border-tmm-border rounded px-3 py-1.5 text-xs text-white">
+              <option value="1s">1s (Секундный)</option>
+              <option value="1m" selected>1m (1 минута)</option>
+              <option value="5m">5m (5 минут)</option>
+              <option value="1h">1h (1 час)</option>
+              <option value="4h">4h (4 часа)</option>
+              <option value="D">D (Дневной)</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs text-tmm-muted block mb-1">Размер рабочего депозита ($) для расчёта «От депозита (×)»</label>
+            <input id="setting-deposit" type="number" value="1000" onchange="updateAppSettings()" class="bg-tmm-bg border border-tmm-border rounded px-3 py-1.5 text-xs font-mono text-white w-40" />
+          </div>
+        </div>
+
+        <div class="bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-3">
+          <h3 class="text-sm font-semibold">Данные и резервная копия (Render Free / VPS)</h3>
+          <p class="text-xs text-tmm-muted">Все сделки, заметки, рисунки на графиках и доски сохраняются в базе сервера и локально. На бесплатном Render рекомендуется периодически скачивать JSON-бэкап.</p>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="downloadBackupJSON()" class="bg-tmm-blue hover:bg-sky-400 text-black font-semibold text-xs px-3 py-1.5 rounded cursor-pointer transition">
+              <i class="fa-solid fa-download mr-1"></i> Скачать бэкап (JSON)
+            </button>
+            <label class="bg-tmm-hover border border-tmm-border text-white text-xs px-3 py-1.5 rounded cursor-pointer hover:border-tmm-blue transition">
+              <i class="fa-solid fa-upload mr-1"></i> Восстановить JSON
+              <input type="file" accept=".json" onchange="restoreBackupJSON(event)" class="hidden" />
+            </label>
+            <button onclick="resetDemoData()" class="bg-tmm-redBg border border-tmm-red/40 text-tmm-redText text-xs px-3 py-1.5 rounded cursor-pointer hover:bg-tmm-red hover:text-white transition">Сбросить к демо</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: +85 FILTERS ==================== -->
+  <div id="filters-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-[#0e0e10] border border-tmm-border rounded-xl w-full max-w-lg p-4 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-tmm-border pb-2">
+        <span class="font-semibold text-sm">Фильтры выборки</span>
+        <button onclick="closeFiltersModal()" class="text-tmm-muted hover:text-white cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <label class="text-tmm-muted block mb-1">Результат</label>
+          <select id="flt-result" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white">
+            <option value="all">Все сделки</option>
+            <option value="win">Только плюсовые</option>
+            <option value="loss">Только убыточные</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Направление</label>
+          <select id="flt-side" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white">
+            <option value="all">LONG и SHORT</option>
+            <option value="LONG">Только LONG</option>
+            <option value="SHORT">Только SHORT</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Мин. объём ($)</label>
+          <input id="flt-min-vol" type="number" placeholder="0" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white font-mono" />
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Тег причины входа</label>
+          <select id="flt-tag" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white">
+            <option value="all">Любой тег</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-tmm-border">
+        <button onclick="resetExtraFilters()" class="bg-tmm-bg border border-tmm-border px-3 py-1.5 rounded text-xs text-tmm-muted hover:text-white cursor-pointer">Сбросить</button>
+        <button onclick="applyExtraFilters()" class="bg-tmm-green text-black font-semibold px-4 py-1.5 rounded text-xs cursor-pointer">Применить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: WIDGET CATALOG ==================== -->
+  <div id="widgets-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-[#0e0e10] border border-tmm-border rounded-xl w-full max-w-2xl p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-tmm-border pb-2">
+        <span class="font-semibold text-sm">Каталог виджетов (все открыты бесплатно)</span>
+        <button onclick="closeWidgetsModal()" class="text-tmm-muted hover:text-white cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="widgets-catalog-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD TRADE MANUALLY ==================== -->
+  <div id="add-trade-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-[#0e0e10] border border-tmm-border rounded-xl w-full max-w-md p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-tmm-border pb-2">
+        <span class="font-semibold text-sm">Добавить сделку вручную</span>
+        <button onclick="closeAddTradeModal()" class="text-tmm-muted hover:text-white cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div>
+          <label class="text-tmm-muted block mb-1">Тикер</label>
+          <input id="m-ticker" value="SOLUSDT" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white uppercase font-mono" />
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Биржа</label>
+          <select id="m-exchange" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white">
+            <option value="binance">binance</option>
+            <option value="bybit">bybit</option>
+            <option value="okx">okx</option>
+            <option value="bitget">bitget</option>
+            <option value="kucoin">kucoin</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Сторона</label>
+          <select id="m-side" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white">
+            <option value="LONG">LONG</option>
+            <option value="SHORT">SHORT</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Объём ($)</label>
+          <input id="m-volume" type="number" value="1200" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white font-mono" />
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Цена входа</label>
+          <input id="m-entry" type="number" step="any" value="142.50" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white font-mono" />
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Цена выхода</label>
+          <input id="m-exit" type="number" step="any" value="144.20" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white font-mono" />
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">Причина входа</label>
+          <select id="m-reason" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white"></select>
+        </div>
+        <div>
+          <label class="text-tmm-muted block mb-1">В сделке</label>
+          <input id="m-duration" value="4 с" class="w-full bg-tmm-bg border border-tmm-border rounded px-2.5 py-1.5 text-white font-mono" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-tmm-border">
+        <button onclick="closeAddTradeModal()" class="bg-tmm-bg border border-tmm-border px-3 py-1.5 rounded text-xs text-tmm-muted cursor-pointer">Отмена</button>
+        <button onclick="submitManualTrade()" class="bg-tmm-green text-black font-semibold px-4 py-1.5 rounded text-xs cursor-pointer">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden bg-[#141417] border border-tmm-border text-white text-xs px-4 py-2.5 rounded-lg shadow-2xl flex items-center gap-2">
+    <i class="fa-solid fa-circle-info text-tmm-green"></i>
+    <span id="toast-msg"></span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONSTANTS & INITIAL DEMO DATA
+    // =========================================================================
+    const ENTRY_TAGS = [
+      'плотность', 'пробой лонга', 'пробой шорта', 'заточка',
+      'мисклик', 'лудка', 'отключения покупок', 'отскок', 'по тренду'
+    ];
+
+    const AVAILABLE_WIDGETS = [
+      { id: 'pf', title: 'Профит-фактор', desc: 'Отношение суммы прибыльных сделок к сумме убыточных.' },
+      { id: 'exchanges', title: 'Прибыль по биржам', desc: 'Разбивка чистого PnL по Binance, Bybit, OKX, Bitget и KuCoin.' },
+      { id: 'tags', title: 'Топ причин входа', desc: 'Самые прибыльные и самые убыточные теги сетапов.' },
+      { id: 'fees', title: 'Комиссии и оборот', desc: 'Общий проторгованный объём, комиссии и средняя длительность.' }
+    ];
+
+    const MONTHS_RU = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+
+    function makeDefaultOrders(side, timeStr, entry, exit, vol, pnl) {
+      const openSide = side === 'LONG' ? 'Покупка' : 'Продажа';
+      const closeSide = side === 'LONG' ? 'Продажа' : 'Покупка';
+      const qtyTotal = +(vol / Math.max(entry, 0.0001)).toFixed(2);
+      const q1 = +(qtyTotal * 0.5).toFixed(2);
+      const q2 = +(qtyTotal - q1).toFixed(2);
+      return [
+        { side: openSide, time: timeStr, qty: q1, price: entry, sum: +(vol * 0.5).toFixed(2), pnl: 0 },
+        { side: openSide, time: timeStr, qty: q2, price: +(entry * 1.0002).toFixed(5), sum: +(vol * 0.5).toFixed(2), pnl: 0 },
+        { side: closeSide, time: timeStr, qty: qtyTotal, price: exit, sum: +(vol + pnl).toFixed(2), pnl }
+      ];
+    }
+
+    const DEFAULT_TRADES = [
+      { id:'t1', ticker:'BTWUSDT', category:'Скальпинг', side:'SHORT', pct:-0.98, exchange:'binance', reasons:['плотность'], date:'2026-11-30', time:'22:48:09', duration:'3 мин 38 с', depX:1.8, screener:{natr:'0,88%', vol24:'140 млн $', range24:'15,63%'}, entry:1.7974, exit:1.8149, pnl:-18.76, volume:1794, fee:1.26, description:'Зашёл от крупной плотности в шорт, но её резко разъели на импульсе.', conclusion:'Ставить стоп сразу за плотностью и не пересиживать.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('SHORT','22:48:09',1.7974,1.8149,1794,-17.5) },
+      { id:'t2', ticker:'EVAAUSDT', category:'Скальпинг', side:'LONG', pct:0.99, exchange:'binance', reasons:['пробой лонга'], date:'2026-11-30', time:'16:25:41', duration:'608 мс', depX:1.2, screener:{natr:'4,45%', vol24:'3 млрд $', range24:'194,13%'}, entry:2.412, exit:2.4359, pnl:11.04, volume:1204, fee:0.85, description:'Чистый импульсный пробой часового хая на активности в ленте.', conclusion:'Отличный быстрый забор импульса.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','16:25:41',2.412,2.4359,1204,11.89) },
+      { id:'t3', ticker:'FIGHTUSDT', category:'Скальпинг', side:'LONG', pct:-2.23, exchange:'binance', reasons:['пробой лонга'], date:'2026-11-30', time:'14:00:01', duration:'763 мс', depX:1.2, screener:{natr:'6,60%', vol24:'1 млрд $', range24:'431,83%'}, entry:0.418, exit:0.4087, pnl:-28.00, volume:1200, fee:1.19, description:'Залетел на пике свечи в проскальзывание.', conclusion:'Не бить по рынку при NATR выше 5%.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','14:00:01',0.418,0.4087,1200,-26.81) },
+      { id:'t4', ticker:'SOLUSDT', category:'Скальпинг', side:'LONG', pct:1.45, exchange:'bybit', reasons:['пробой лонга'], date:'2026-11-29', time:'21:21:12', duration:'10 с', depX:1.5, screener:{natr:'2,10%', vol24:'2,4 млрд $', range24:'9,40%'}, entry:184.20, exit:186.87, pnl:20.45, volume:1500, fee:1.30, description:'Пробой локальной наторговки 15m.', conclusion:'Повторять такие же формации.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','21:21:12',184.2,186.87,1500,21.75) },
+      { id:'t5', ticker:'ETHUSDT', category:'Скальпинг', side:'SHORT', pct:0.84, exchange:'okx', reasons:['отскок'], date:'2026-11-29', time:'18:10:04', duration:'42 с', depX:2.0, screener:{natr:'1,15%', vol24:'8,2 млрд $', range24:'4,82%'}, entry:3420.5, exit:3391.8, pnl:15.20, volume:2000, fee:1.60, description:'Отскок от круглого уровня 3425 с крупной лимиткой.', conclusion:'', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('SHORT','18:10:04',3420.5,3391.8,2000,16.8) },
+      { id:'t6', ticker:'SUIUSDT', category:'Скальпинг', side:'LONG', pct:-0.65, exchange:'bitget', reasons:['мисклик'], date:'2026-11-27', time:'13:48:08', duration:'2 с', depX:0.8, screener:{natr:'2,75%', vol24:'640 млн $', range24:'11,20%'}, entry:3.210, exit:3.189, pnl:-5.84, volume:800, fee:0.64, description:'Перепутал горячую клавишу объёма.', conclusion:'Проверить бинды перед торговлей.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','13:48:08',3.21,3.189,800,-5.2) },
+      { id:'t7', ticker:'XRPUSDT', category:'Скальпинг', side:'LONG', pct:1.82, exchange:'kucoin', reasons:['по тренду'], date:'2026-11-24', time:'14:00:59', duration:'1 мин 14 с', depX:1.4, screener:{natr:'1,90%', vol24:'1,8 млрд $', range24:'8,50%'}, entry:1.421, exit:1.4468, pnl:24.18, volume:1400, fee:1.12, description:'Поджатие к уровню на растущем битке.', conclusion:'Хорошее удержание до тейка.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','14:00:59',1.421,1.4468,1400,25.3) },
+      { id:'t8', ticker:'DOGEUSDT', category:'Скальпинг', side:'SHORT', pct:-1.15, exchange:'bybit', reasons:['лудка'], date:'2026-11-18', time:'11:22:30', duration:'18 с', depX:1.1, screener:{natr:'2,40%', vol24:'2,1 млрд $', range24:'12,30%'}, entry:0.382, exit:0.3864, pnl:-13.55, volume:1100, fee:0.90, description:'Попытка поймать нож против сильного роста.', conclusion:'Запретить контртренд без основания.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('SHORT','11:22:30',0.382,0.3864,1100,-12.65) },
+      { id:'t9', ticker:'BTCUSDT', category:'Скальпинг', side:'LONG', pct:0.68, exchange:'binance', reasons:['пробой лонга'], date:'2026-11-11', time:'15:35:00', duration:'35 с', depX:3.0, screener:{natr:'0,62%', vol24:'19 млрд $', range24:'3,10%'}, entry:96400, exit:97055, pnl:18.60, volume:3000, fee:1.80, description:'Выход из диапазона на открытии Америки.', conclusion:'Лучшая сессия для пробоев.', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','15:35:00',96400,97055,3000,20.4) },
+      { id:'t10', ticker:'TONUSDT', category:'Скальпинг', side:'LONG', pct:1.36, exchange:'okx', reasons:['пробой лонга'], date:'2026-11-08', time:'19:12:40', duration:'5 с', depX:1.6, screener:{natr:'1,85%', vol24:'410 млн $', range24:'7,60%'}, entry:5.62, exit:5.696, pnl:20.48, volume:1600, fee:1.28, description:'Каскад уровней 5.62.', conclusion:'', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','19:12:40',5.62,5.696,1600,21.76) },
+      { id:'t11', ticker:'PORTALUSDT', category:'Скальпинг', side:'LONG', pct:1.93, exchange:'binance', reasons:['пробой лонга'], date:'2026-11-03', time:'13:15:30', duration:'676 мс', depX:1.1, screener:{natr:'4,72%', vol24:'99 млн $', range24:'92,06%'}, entry:0.341, exit:0.3476, pnl:20.22, volume:1100, fee:0.98, description:'Пробой на объёме.', conclusion:'', videoUrl:'', screenshotUrl:'', drawings:[], orders: makeDefaultOrders('LONG','13:15:30',0.341,0.3476,1100,21.2) }
+    ];
+
+    const DEFAULT_APIS = [
+      { id:'a1', exchange:'binance', label:'Binance Futures', mask:'9fA2...k8L', hasPass:false, balance:1450.25 },
+      { id:'a2', exchange:'bybit', label:'Bybit UTA', mask:'7bC9...m1P', hasPass:false, balance:890.50 }
+    ];
+
+    const DEFAULT_BOARDS = [
+      { id:'main', name:'Main', widgets:['pf','exchanges','tags','fees'] },
+      { id:'scalp', name:'Скальпинг', widgets:['tags','fees'] }
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    let trades = JSON.parse(localStorage.getItem('tmm_v3_trades') || 'null') || structuredClone(DEFAULT_TRADES);
+    let apiKeys = JSON.parse(localStorage.getItem('tmm_v3_apis') || 'null') || structuredClone(DEFAULT_APIS);
+    let notesFeed = JSON.parse(localStorage.getItem('tmm_v3_notes') || 'null') || [
+      { id:'n1', date:'2026-11-30', tag:'#дисциплина', text:'Заметил, что на монетах с NATR > 5% чаще ловлю проскальзывание. Уменьшить объём в 2 раза на таких тикерах.' },
+      { id:'n2', date:'2026-11-29', tag:'#сетап', text:'Пробой лонга на открытии США работает стабильнее всего — особенно на SOL и BTC.' }
+    ];
+    let journalNotes = JSON.parse(localStorage.getItem('tmm_v3_jnotes') || '{}');
+    let boards = JSON.parse(localStorage.getItem('tmm_v3_boards') || 'null') || structuredClone(DEFAULT_BOARDS);
+    let activeBoardId = localStorage.getItem('tmm_v3_active_board') || 'main';
+    let appSettings = JSON.parse(localStorage.getItem('tmm_v3_settings') || 'null') || { defaultTf: '1m', deposit: 1000 };
+
+    let activeTab = 'summary';
+    let serverOnline = false;
+    let stateSyncTimer = null;
+    let activeJournalLevel = 'year';
+    let selectedJournalDate = '2026-11-30';
+    let calYear = 2026;
+    let calMonth = 10; // November (0-indexed)
+    let calMode = 'total';
+    let extraFilters = { result: 'all', side: 'all', minVol: 0, tag: 'all' };
+
+    // Expanded Inline Trade Chart State
+    let expandedTradeId = null;
+    let activeChartTF = appSettings.defaultTf || '1m';
+    let chartState = {
+      candles: [],
+      entryIdx: 25,
+      exitIdx: 30,
+      zoom: 1,
+      panX: 0,
+      isDragging: false,
+      dragStartX: 0,
+      dragStartPan: 0,
+      hoverPos: null,
+      tool: 'cursor', // cursor | segment | hline | ruler
+      draftPoint: null,
+      replayActive: false,
+      replayIdx: 0,
+      replayTimer: null,
+      replaySpeed: 1
+    };
+
+    // =========================================================================
+    // 3. PERSISTENCE & FASTAPI BACKEND SYNC
+    // =========================================================================
+    function saveState() {
+      localStorage.setItem('tmm_v3_trades', JSON.stringify(trades));
+      localStorage.setItem('tmm_v3_apis', JSON.stringify(apiKeys));
+      localStorage.setItem('tmm_v3_notes', JSON.stringify(notesFeed));
+      localStorage.setItem('tmm_v3_jnotes', JSON.stringify(journalNotes));
+      localStorage.setItem('tmm_v3_boards', JSON.stringify(boards));
+      localStorage.setItem('tmm_v3_active_board', activeBoardId);
+      localStorage.setItem('tmm_v3_settings', JSON.stringify(appSettings));
+
+      if (serverOnline) {
+        clearTimeout(stateSyncTimer);
+        stateSyncTimer = setTimeout(() => {
+          fetch('/api/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ trades, notesFeed, journalNotes, boards, activeBoardId, appSettings })
+          }).catch(() => {});
+        }, 500);
+      }
+    }
+
+    async function initBackendConnection() {
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) return;
+        const health = await res.json();
+        if (health.status === 'ok') {
+          serverOnline = true;
+          const dot = document.getElementById('server-status-dot');
+          const txt = document.getElementById('server-status-text');
+          if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-tmm-green shadow-[0_0_6px_#22c55e]';
+          if (txt) { txt.textContent = 'Render API Online'; txt.className = 'text-tmm-green'; }
+
+          const stateRes = await fetch('/api/state');
+          if (stateRes.ok) {
+            const data = await stateRes.json();
+            if (Array.isArray(data.trades) && data.trades.length > 0) trades = data.trades;
+            if (Array.isArray(data.apiKeys)) apiKeys = data.apiKeys;
+            if (Array.isArray(data.notesFeed) && data.notesFeed.length > 0) notesFeed = data.notesFeed;
+            if (data.journalNotes && Object.keys(data.journalNotes).length > 0) journalNotes = data.journalNotes;
+            if (Array.isArray(data.boards) && data.boards.length > 0) boards = data.boards;
+            if (data.activeBoardId) activeBoardId = data.activeBoardId;
+            if (data.appSettings) appSettings = data.appSettings;
+            refreshAllViews();
+          }
+        }
+      } catch (_) {
+        serverOnline = false;
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    // =========================================================================
+    // 4. NAVIGATION & FILTERING
+    // =========================================================================
+    function switchTab(tab) {
+      activeTab = tab;
+      ['summary','trades','journal','coach','notes','risk','apis','settings'].forEach(t => {
+        const sec = document.getElementById('tab-' + t);
+        if (sec) sec.classList.toggle('hidden', t !== tab);
+      });
+      document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+      const navBtn = document.getElementById('nav-' + (['risk','apis','settings'].includes(tab) ? 'menu' : tab));
+      if (navBtn) navBtn.classList.add('active');
+
+      if (tab === 'summary') renderSummary();
+      if (tab === 'trades') renderTradesTable();
+      if (tab === 'journal') renderJournal();
+      if (tab === 'coach') renderCoach();
+      if (tab === 'notes') renderNotesFeed();
+      if (tab === 'risk') renderRiskSimulator();
+      if (tab === 'apis') renderApisTab();
+      if (tab === 'settings') renderSettingsTab();
+    }
+
+    function getFilteredTrades() {
+      const apiFilter = document.getElementById('global-api-filter')?.value || 'all';
+      const period = document.getElementById('global-period')?.value || 'all';
+      const now = Date.now();
+      return trades.filter(t => {
+        if (apiFilter !== 'all' && t.exchange !== apiFilter) return false;
+        if (period !== 'all') {
+          const days = Number(period);
+          const ts = Date.parse(t.date);
+          if (!isNaN(ts) && (now - ts) > days * 86400000) return false;
+        }
+        if (extraFilters.result === 'win' && t.pnl <= 0) return false;
+        if (extraFilters.result === 'loss' && t.pnl >= 0) return false;
+        if (extraFilters.side !== 'all' && t.side !== extraFilters.side) return false;
+        if (extraFilters.minVol > 0 && t.volume < extraFilters.minVol) return false;
+        if (extraFilters.tag !== 'all' && !(t.reasons || []).includes(extraFilters.tag)) return false;
+        return true;
+      });
+    }
+
+    function populateDropdowns() {
+      // Boards
+      const bSel = document.getElementById('board-select');
+      bSel.innerHTML = boards.map(b => `<option value="${b.id}" ${b.id===activeBoardId?'selected':''}>${b.name}</option>`).join('');
+
+      // Global API filter
+      const gApi = document.getElementById('global-api-filter');
+      const curApi = gApi.value || 'all';
+      const uniqEx = [...new Set([...apiKeys.map(a => a.exchange), ...trades.map(t => t.exchange)])];
+      gApi.innerHTML = `<option value="all">API ключ: Все биржи</option>` +
+        uniqEx.map(ex => `<option value="${ex}" ${ex===curApi?'selected':''}>${ex.toUpperCase()}</option>`).join('');
+
+      // Header API count
+      document.getElementById('header-api-count').textContent = `${apiKeys.length} API`;
+
+      // Reasons dropdowns
+      const rSel = document.getElementById('trade-filter-reason');
+      const curR = rSel.value || 'all';
+      rSel.innerHTML = `<option value="all">Причина входа: Все</option>` +
+        ENTRY_TAGS.map(tg => `<option value="${tg}" ${tg===curR?'selected':''}>${tg}</option>`).join('');
+
+      const fTag = document.getElementById('flt-tag');
+      fTag.innerHTML = `<option value="all">Любой тег</option>` +
+        ENTRY_TAGS.map(tg => `<option value="${tg}" ${tg===extraFilters.tag?'selected':''}>${tg}</option>`).join('');
+
+      const mReason = document.getElementById('m-reason');
+      if (mReason) mReason.innerHTML = ENTRY_TAGS.map(tg => `<option value="${tg}">${tg}</option>`).join('');
+    }
+
+    function refreshAllViews() {
+      populateDropdowns();
+      updateSessionIndicators();
+      if (activeTab === 'summary') renderSummary();
+      if (activeTab === 'trades') renderTradesTable();
+      if (activeTab === 'journal') renderJournal();
+      if (activeTab === 'coach') renderCoach();
+      if (activeTab === 'notes') renderNotesFeed();
+      if (activeTab === 'risk') renderRiskSimulator();
+      if (activeTab === 'apis') renderApisTab();
+      if (activeTab === 'settings') renderSettingsTab();
+    }
+
+    function updateSessionIndicators() {
+      const h = new Date().getUTCHours();
+      const setDot = (id, open) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const dot = el.querySelector('span');
+        dot.className = `w-1.5 h-1.5 rounded-full ${open ? 'bg-tmm-green shadow-[0_0_6px_#22c55e]' : 'bg-zinc-600'}`;
+        el.className = `flex items-center gap-1.5 ${open ? 'text-white' : 'text-tmm-muted'}`;
+      };
+      setDot('sess-asia', h >= 0 && h < 9);
+      setDot('sess-eu', h >= 7 && h < 16);
+      setDot('sess-us', h >= 13 && h < 22);
+    }
+
+    // =========================================================================
+    // 5. TAB 1: SUMMARY (EQUITY CURVE, GAUGE, CALENDAR, CUSTOM WIDGETS)
+    // =========================================================================
+    function renderSummary() {
+      const list = getFilteredTrades();
+      const totalPnl = list.reduce((s, t) => s + t.pnl, 0);
+      const badge = document.getElementById('summary-total-pnl-badge');
+      badge.textContent = `${totalPnl >= 0 ? '+' : ''}${totalPnl.toFixed(2)} $`;
+      badge.className = `font-mono text-xs font-semibold ${totalPnl >= 0 ? 'text-tmm-green' : 'text-tmm-redText'}`;
+
+      const wins = list.filter(t => t.pnl > 0).length;
+      const wr = list.length ? Math.round((wins / list.length) * 100) : 0;
+      document.getElementById('summary-wr-sub').textContent = `${wins} / ${list.length}`;
+
+      drawEquityCurve(list);
+      drawWinrateGauge(wr);
+      renderCalendar(list);
+      renderCustomWidgets(list);
+    }
+
+    function drawEquityCurve(list) {
+      const canvas = document.getElementById('equityCurveCanvas');
+      if (!canvas) return;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(300, rect.width) * dpr;
+      canvas.height = Math.max(180, rect.height) * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width, H = rect.height;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // Group chronologically by date
+      const byDate = {};
+      list.slice().sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time)).forEach(t => {
+        if (!byDate[t.date]) byDate[t.date] = { pnl: 0, count: 0 };
+        byDate[t.date].pnl += t.pnl;
+        byDate[t.date].count += 1;
+      });
+      const dates = Object.keys(byDate).sort();
+      let cum = 0;
+      const points = [{ label: 'Старт', val: 0, count: 0 }];
+      dates.forEach(d => {
+        cum += byDate[d].pnl;
+        points.push({ label: d.slice(5), val: cum, count: byDate[d].count });
+      });
+
+      const pad = { top: 18, right: 14, bottom: 24, left: 42 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const vals = points.map(p => p.val);
+      let minV = Math.min(0, ...vals), maxV = Math.max(10, ...vals);
+      if (maxV === minV) { maxV += 10; minV -= 10; }
+      const range = maxV - minV;
+
+      const xFor = i => pad.left + (i / Math.max(1, points.length - 1)) * plotW;
+      const yFor = v => pad.top + ((maxV - v) / range) * plotH;
+
+      // Grid lines
+      ctx.strokeStyle = '#1f1f23';
+      ctx.lineWidth = 1;
+      ctx.font = '10px JetBrains Mono';
+      ctx.fillStyle = '#71717a';
+      ctx.textAlign = 'right';
+      for (let g = 0; g <= 4; g++) {
+        const v = minV + (range * g) / 4;
+        const y = yFor(v);
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+        ctx.fillText(Math.round(v) + '$', pad.left - 6, y + 3);
+      }
+
+      // Zero line
+      const yZero = yFor(0);
+      ctx.strokeStyle = '#3f3f46';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(pad.left, yZero); ctx.lineTo(W - pad.right, yZero); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Trade count bars hanging from top (authentic TMM style)
+      const maxCount = Math.max(1, ...points.map(p => p.count));
+      points.forEach((p, i) => {
+        if (p.count <= 0) return;
+        const x = xFor(i);
+        const bh = (p.count / maxCount) * 42;
+        ctx.fillStyle = 'rgba(113,113,122,0.22)';
+        ctx.fillRect(x - 4, pad.top, 8, bh);
+      });
+
+      // Area fill
+      const grad = ctx.createLinearGradient(0, pad.top, 0, H - pad.bottom);
+      grad.addColorStop(0, 'rgba(14,165,233,0.34)');
+      grad.addColorStop(1, 'rgba(14,165,233,0.02)');
+      ctx.beginPath();
+      ctx.moveTo(xFor(0), yZero);
+      points.forEach((p, i) => ctx.lineTo(xFor(i), yFor(p.val)));
+      ctx.lineTo(xFor(points.length - 1), yZero);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Line stroke
+      ctx.beginPath();
+      points.forEach((p, i) => {
+        const x = xFor(i), y = yFor(p.val);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = '#0ea5e9';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // X labels
+      ctx.fillStyle = '#71717a';
+      ctx.textAlign = 'center';
+      const step = Math.max(1, Math.ceil(points.length / 6));
+      points.forEach((p, i) => {
+        if (i % step === 0 || i === points.length - 1) {
+          ctx.fillText(p.label, xFor(i), H - 6);
+        }
+      });
+    }
+
+    function drawWinrateGauge(wr) {
+      const canvas = document.getElementById('winrateGaugeCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const cx = W / 2, cy = H * 0.72, r = 88;
+      const startAngle = Math.PI * 0.78;
+      const endAngle = Math.PI * 2.22;
+      const totalArc = endAngle - startAngle;
+
+      // Track arc
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, startAngle, endAngle);
+      ctx.strokeStyle = '#272c38';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Active arc
+      const valAngle = startAngle + (wr / 100) * totalArc;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, startAngle, valAngle);
+      ctx.strokeStyle = wr >= 50 ? '#22c55e' : '#ef4444';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Ticks 0..100
+      ctx.font = '10px JetBrains Mono';
+      ctx.fillStyle = '#71717a';
+      ctx.textAlign = 'center';
+      for (let v = 0; v <= 100; v += 10) {
+        const a = startAngle + (v / 100) * totalArc;
+        const tx = cx + Math.cos(a) * (r - 22);
+        const ty = cy + Math.sin(a) * (r - 22);
+        ctx.fillText(String(v), tx, ty + 3);
+      }
+
+      // Needle
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(valAngle);
+      ctx.beginPath();
+      ctx.moveTo(-10, -2.5);
+      ctx.lineTo(r - 28, 0);
+      ctx.lineTo(-10, 2.5);
+      ctx.closePath();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fill();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fill();
+
+      // Big Percentage Text
+      ctx.font = 'bold 28px Inter';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${wr}%`, cx, cy + 40);
+    }
+
+    function setCalMode(m) {
+      calMode = m;
+      document.getElementById('cal-mode-detail').className = `px-2 py-0.5 rounded cursor-pointer ${m==='detail'?'bg-tmm-hover text-white':'text-tmm-muted'}`;
+      document.getElementById('cal-mode-total').className = `px-2 py-0.5 rounded cursor-pointer ${m==='total'?'bg-tmm-hover text-white':'text-tmm-muted'}`;
+      renderCalendar(getFilteredTrades());
+    }
+
+    function shiftCalendarMonth(delta) {
+      calMonth += delta;
+      if (calMonth < 0) { calMonth = 11; calYear--; }
+      if (calMonth > 11) { calMonth = 0; calYear++; }
+      renderCalendar(getFilteredTrades());
+    }
+
+    function renderCalendar(list) {
+      document.getElementById('cal-month-label').textContent = `${MONTHS_RU[calMonth]} ${calYear}`;
+      const prefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
+      const monthTrades = list.filter(t => t.date.startsWith(prefix));
+
+      const dayMap = {};
+      monthTrades.forEach(t => {
+        if (!dayMap[t.date]) dayMap[t.date] = { pnl: 0, count: 0, wins: 0 };
+        dayMap[t.date].pnl += t.pnl;
+        dayMap[t.date].count += 1;
+        if (t.pnl > 0) dayMap[t.date].wins += 1;
+      });
+
+      const grossProfit = monthTrades.filter(t => t.pnl > 0).reduce((s, t) => s + t.pnl, 0);
+      const grossLoss = monthTrades.filter(t => t.pnl < 0).reduce((s, t) => s + t.pnl, 0);
+      const net = grossProfit + grossLoss;
+      const tradingDays = Object.keys(dayMap).length;
+      const avgDay = tradingDays ? net / tradingDays : 0;
+
+      document.getElementById('cal-kpi-profit').textContent = `${grossProfit.toFixed(1)} $`;
+      document.getElementById('cal-kpi-loss').textContent = `${grossLoss.toFixed(1)} $`;
+      const netEl = document.getElementById('cal-kpi-net');
+      netEl.textContent = `${net >= 0 ? '+' : ''}${net.toFixed(1)} $`;
+      netEl.className = `font-mono font-semibold ${net >= 0 ? 'text-tmm-green' : 'text-tmm-redText'}`;
+      document.getElementById('cal-kpi-avg').textContent = `${avgDay >= 0 ? '+' : ''}${avgDay.toFixed(2)} $`;
+
+      const firstDay = new Date(calYear, calMonth, 1);
+      const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+
+      let html = '';
+      for (let i = 0; i < startOffset; i++) {
+        html += `<div class="min-h-[62px] rounded bg-[#070708] border border-tmm-border/30"></div>`;
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        const key = `${prefix}-${String(d).padStart(2, '0')}`;
+        const info = dayMap[key];
+        if (info) {
+          const pos = info.pnl >= 0;
+          html += `
+            <button onclick="jumpToJournalDay('${key}')" class="min-h-[62px] rounded p-1.5 flex flex-col justify-between text-left border transition hover:brightness-125 cursor-pointer ${pos ? 'bg-[#122b1a] border-[#1f5c34]' : 'bg-[#2a1518] border-[#522328]'}">
+              <span class="text-[10px] font-mono px-1 rounded self-center ${pos ? 'bg-[#166534] text-green-200' : 'bg-[#4c1d24] text-red-200'}">${d}</span>
+              <div class="text-center font-mono text-[11px] font-semibold ${pos ? 'text-green-300' : 'text-red-300'}">
+                ${info.pnl >= 0 ? '+' : ''}${info.pnl.toFixed(2)} $ (${info.count})
+              </div>
+              ${calMode === 'detail' ? `<div class="text-center text-[9px] text-tmm-muted">WR ${Math.round(info.wins/info.count*100)}%</div>` : ''}
+            </button>`;
+        } else {
+          html += `
+            <div class="min-h-[62px] rounded p-1.5 flex flex-col items-center bg-[#09090b] border border-tmm-border/40 text-tmm-muted">
+              <span class="text-[10px] font-mono">${d}</span>
+            </div>`;
+        }
+      }
+      document.getElementById('calendar-grid').innerHTML = html;
+    }
+
+    function jumpToJournalDay(dateStr) {
+      selectedJournalDate = dateStr;
+      openJournalLevel('day');
+    }
+
+    function renderCustomWidgets(list) {
+      const board = boards.find(b => b.id === activeBoardId) || boards[0];
+      const grid = document.getElementById('custom-widgets-grid');
+      if (!board || !board.widgets.length) { grid.innerHTML = ''; return; }
+
+      const wins = list.filter(t => t.pnl > 0);
+      const losses = list.filter(t => t.pnl < 0);
+      const sumW = wins.reduce((s, t) => s + t.pnl, 0);
+      const sumL = Math.abs(losses.reduce((s, t) => s + t.pnl, 0));
+      const pf = sumL > 0 ? (sumW / sumL).toFixed(2) : (sumW > 0 ? '∞' : '0.00');
+
+      const totalVol = list.reduce((s, t) => s + t.volume, 0);
+      const totalFee = list.reduce((s, t) => s + t.fee, 0);
+
+      const byEx = {};
+      list.forEach(t => { byEx[t.exchange] = (byEx[t.exchange] || 0) + t.pnl; });
+
+      const byTag = {};
+      list.forEach(t => (t.reasons || []).forEach(r => { byTag[r] = (byTag[r] || 0) + t.pnl; }));
+      const tagEntries = Object.entries(byTag).sort((a,b) => b[1] - a[1]);
+
+      grid.innerHTML = board.widgets.map(wid => {
+        if (wid === 'pf') {
+          return `<div class="bg-tmm-card border border-tmm-border rounded-lg p-3">
+            <div class="flex justify-between text-[11px] text-tmm-muted mb-2"><span>Профит-фактор</span><button onclick="removeWidget('pf')" class="hover:text-white cursor-pointer">×</button></div>
+            <div class="text-2xl font-mono font-bold ${Number(pf) >= 1 ? 'text-tmm-green' : 'text-tmm-redText'}">${pf}</div>
+            <div class="text-[11px] text-tmm-muted mt-1">Прибыль: +${sumW.toFixed(1)}$ · Убыток: -${sumL.toFixed(1)}$</div>
+          </div>`;
+        }
+        if (wid === 'exchanges') {
+          return `<div class="bg-tmm-card border border-tmm-border rounded-lg p-3">
+            <div class="flex justify-between text-[11px] text-tmm-muted mb-2"><span>Прибыль по биржам</span><button onclick="removeWidget('exchanges')" class="hover:text-white cursor-pointer">×</button></div>
+            <div class="space-y-1 text-xs font-mono">
+              ${Object.entries(byEx).map(([ex, p]) => `<div class="flex justify-between"><span class="uppercase text-tmm-muted">${ex}</span><span class="${p>=0?'text-tmm-green':'text-tmm-redText'}">${p>=0?'+':''}${p.toFixed(2)} $</span></div>`).join('') || '<span class="text-tmm-muted">Нет данных</span>'}
+            </div>
+          </div>`;
+        }
+        if (wid === 'tags') {
+          return `<div class="bg-tmm-card border border-tmm-border rounded-lg p-3">
+            <div class="flex justify-between text-[11px] text-tmm-muted mb-2"><span>Топ причин входа</span><button onclick="removeWidget('tags')" class="hover:text-white cursor-pointer">×</button></div>
+            <div class="space-y-1 text-xs font-mono">
+              ${tagEntries.slice(0,4).map(([tg, p]) => `<div class="flex justify-between"><span class="text-tmm-text truncate max-w-[140px]">${tg}</span><span class="${p>=0?'text-tmm-green':'text-tmm-redText'}">${p>=0?'+':''}${p.toFixed(2)} $</span></div>`).join('') || '<span class="text-tmm-muted">Добавь теги к сделкам</span>'}
+            </div>
+          </div>`;
+        }
+        if (wid === 'fees') {
+          return `<div class="bg-tmm-card border border-tmm-border rounded-lg p-3">
+            <div class="flex justify-between text-[11px] text-tmm-muted mb-2"><span>Комиссии и оборот</span><button onclick="removeWidget('fees')" class="hover:text-white cursor-pointer">×</button></div>
+            <div class="text-xl font-mono font-bold text-white">${totalVol.toLocaleString('ru-RU')} $</div>
+            <div class="text-[11px] text-tmm-muted mt-1">Уплачено комиссий: <span class="text-tmm-redText font-mono">${totalFee.toFixed(2)} $</span></div>
+          </div>`;
+        }
+        return '';
+      }).join('');
+    }
+
+    function selectBoard(id) { activeBoardId = id; saveState(); renderSummary(); }
+    function createNewBoard() {
+      const name = prompt('Название новой доски (например: Пробои):');
+      if (!name || !name.trim()) return;
+      const id = 'b_' + Date.now();
+      boards.push({ id, name: name.trim(), widgets: ['pf', 'tags'] });
+      activeBoardId = id;
+      saveState(); refreshAllViews();
+      showToast(`Доска "${name.trim()}" создана`);
+    }
+    function openWidgetsModal() {
+      const board = boards.find(b => b.id === activeBoardId) || boards[0];
+      document.getElementById('widgets-catalog-list').innerHTML = AVAILABLE_WIDGETS.map(w => {
+        const added = board.widgets.includes(w.id);
+        return `<div class="bg-tmm-bg border border-tmm-border rounded-lg p-3 flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-xs font-semibold text-white">${w.title}</div>
+            <div class="text-[11px] text-tmm-muted mt-1">${w.desc}</div>
+          </div>
+          <button onclick="toggleWidget('${w.id}')" class="text-xs py-1 rounded font-semibold cursor-pointer ${added ? 'bg-tmm-redBg text-tmm-redText' : 'bg-tmm-green text-black'}">${added ? 'Убрать с доски' : '+ Добавить'}</button>
+        </div>`;
+      }).join('');
+      document.getElementById('widgets-modal').classList.remove('hidden');
+    }
+    function closeWidgetsModal() { document.getElementById('widgets-modal').classList.add('hidden'); }
+    function toggleWidget(wid) {
+      const board = boards.find(b => b.id === activeBoardId) || boards[0];
+      if (board.widgets.includes(wid)) board.widgets = board.widgets.filter(x => x !== wid);
+      else board.widgets.push(wid);
+      saveState(); openWidgetsModal(); renderSummary();
+    }
+    function removeWidget(wid) {
+      const board = boards.find(b => b.id === activeBoardId) || boards[0];
+      board.widgets = board.widgets.filter(x => x !== wid);
+      saveState(); renderSummary();
+    }
+
+    // Filters modal
+    function openFiltersModal() { document.getElementById('filters-modal').classList.remove('hidden'); }
+    function closeFiltersModal() { document.getElementById('filters-modal').classList.add('hidden'); }
+    function applyExtraFilters() {
+      extraFilters.result = document.getElementById('flt-result').value;
+      extraFilters.side = document.getElementById('flt-side').value;
+      extraFilters.minVol = Number(document.getElementById('flt-min-vol').value) || 0;
+      extraFilters.tag = document.getElementById('flt-tag').value;
+      const count = [extraFilters.result !== 'all', extraFilters.side !== 'all', extraFilters.minVol > 0, extraFilters.tag !== 'all'].filter(Boolean).length;
+      const badge = document.getElementById('active-filter-badge');
+      badge.textContent = count;
+      badge.classList.toggle('hidden', count === 0);
+      closeFiltersModal(); refreshAllViews();
+    }
+    function resetExtraFilters() {
+      extraFilters = { result: 'all', side: 'all', minVol: 0, tag: 'all' };
+      document.getElementById('flt-result').value = 'all';
+      document.getElementById('flt-side').value = 'all';
+      document.getElementById('flt-min-vol').value = '';
+      document.getElementById('flt-tag').value = 'all';
+      document.getElementById('active-filter-badge').classList.add('hidden');
+      closeFiltersModal(); refreshAllViews();
+    }
+
+    // =========================================================================
+    // 6. TAB 2: TRADES TABLE + INLINE CHART + REPLAY + DRAWING
+    // =========================================================================
+    function renderTradesTable() {
+      const search = (document.getElementById('trade-search-ticker')?.value || '').trim().toUpperCase();
+      const reasonF = document.getElementById('trade-filter-reason')?.value || 'all';
+      const sideF = document.getElementById('trade-filter-side')?.value || 'all';
+
+      const list = getFilteredTrades().filter(t => {
+        if (search && !t.ticker.toUpperCase().includes(search)) return false;
+        if (reasonF !== 'all' && !(t.reasons || []).includes(reasonF)) return false;
+        if (sideF !== 'all' && t.side !== sideF) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById('trades-tbody');
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="14" class="py-10 text-center text-tmm-muted">Сделок по выбранным фильтрам нет</td></tr>`;
+      } else {
+        tbody.innerHTML = list.map(t => {
+          const isExp = expandedTradeId === t.id;
+          const pos = t.pnl >= 0;
+          const depBase = Math.max(Number(appSettings.deposit) || 1000, 1);
+          const depX = (t.volume / depBase).toFixed(1);
+          let rowHtml = `
+            <tr onclick="toggleExpandTrade('${t.id}')" class="hover:bg-tmm-hover/70 transition cursor-pointer ${isExp ? 'bg-[#141418]' : ''}">
+              <td class="py-2.5 px-2 text-center text-tmm-muted"><i class="fa-solid ${isExp ? 'fa-compress text-tmm-green' : 'fa-expand'} text-[11px]"></i></td>
+              <td class="py-2.5 px-2 font-mono font-semibold text-white">${t.ticker}</td>
+              <td class="py-2.5 px-2"><span class="${t.pct >= 0 ? 'pnl-pill-pos' : 'pnl-pill-neg'}">${t.pct >= 0 ? '' : ''}${t.pct.toFixed(2)}%</span></td>
+              <td class="py-2.5 px-2 text-tmm-muted font-mono">${t.exchange}</td>
+              <td class="py-2.5 px-2" onclick="event.stopPropagation()">
+                <div class="flex flex-wrap items-center gap-1">
+                  ${(t.reasons || []).map(r => `<span class="tag-pill">${r}</span>`).join('')}
+                  <select onchange="addTagToTrade('${t.id}', this.value); this.value='';" class="bg-transparent text-[10px] text-tmm-muted hover:text-white cursor-pointer focus:outline-none">
+                    <option value="">+ тег</option>
+                    ${ENTRY_TAGS.map(tg => `<option value="${tg}" class="bg-[#121214] text-white">${tg}</option>`).join('')}
+                  </select>
+                </div>
+              </td>
+              <td class="py-2.5 px-2 text-[11px] text-tmm-muted">
+                <div class="flex flex-col gap-0.5">
+                  <span class="${t.description ? 'text-tmm-green' : ''}"><i class="fa-${t.description ? 'solid fa-square-check' : 'regular fa-square'} mr-1"></i>Описание</span>
+                  <span class="${t.conclusion ? 'text-tmm-green' : ''}"><i class="fa-${t.conclusion ? 'solid fa-square-check' : 'regular fa-square'} mr-1"></i>Вывод</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2 font-mono text-[11px] text-tmm-muted leading-tight">${t.date}<br/>${t.time}</td>
+              <td class="py-2.5 px-2">
+                <div class="flex flex-wrap gap-1 max-w-[230px]">
+                  <span class="screener-pill">NATR/5м: ${t.screener?.natr || '1,2%'}</span>
+                  <span class="screener-pill">Объём/24ч: ${t.screener?.vol24 || '200 млн $'}</span>
+                  <span class="screener-pill">Рейндж/24ч: ${t.screener?.range24 || '8%'}</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2 font-mono text-tmm-text">${depX}×</td>
+              <td class="py-2.5 px-2 font-mono text-tmm-muted">${t.duration}</td>
+              <td class="py-2.5 px-2"><span class="${t.side === 'LONG' ? 'side-long' : 'side-short'}">${t.side}</span></td>
+              <td class="py-2.5 px-2"><span class="${pos ? 'pnl-pill-pos' : 'pnl-pill-neg'}">${pos ? '+' : ''}${t.pnl.toFixed(2)} $</span></td>
+              <td class="py-2.5 px-2 font-mono text-right text-tmm-text">${t.volume.toLocaleString('ru-RU')} $</td>
+              <td class="py-2.5 px-2 font-mono text-right text-tmm-muted">${t.fee.toFixed(2)} $</td>
+            </tr>`;
+
+          if (isExp) {
+            rowHtml += renderInlineTradePanel(t);
+          }
+          return rowHtml;
+        }).join('');
+      }
+
+      // Footer totals
+      const totVol = list.reduce((s, t) => s + t.volume, 0);
+      const maxVol = list.reduce((m, t) => Math.max(m, t.volume), 0);
+      const totPct = list.reduce((s, t) => s + t.pct, 0);
+      const totFee = list.reduce((s, t) => s + t.fee, 0);
+      const totPnl = list.reduce((s, t) => s + t.pnl, 0);
+      document.getElementById('trades-footer').innerHTML = `
+        <div class="flex flex-wrap gap-4">
+          <span><b class="text-white">${list.length}</b> сделок</span>
+          <span>Макс. объём: <b class="text-white">${maxVol.toLocaleString('ru-RU')} $</b></span>
+          <span>Оборот: <b class="text-white">${totVol.toLocaleString('ru-RU')} $</b></span>
+          <span>Процент: <b class="${totPct>=0?'text-tmm-green':'text-tmm-redText'}">${totPct.toFixed(2)}%</b></span>
+          <span>Комиссия: <b class="text-white">${totFee.toFixed(2)} $</b></span>
+          <span>Чистая прибыль: <b class="${totPnl>=0?'text-tmm-green':'text-tmm-redText'}">${totPnl>=0?'+':''}${totPnl.toFixed(2)} $</b></span>
+        </div>
+        <div>Режим: Терминал · Все функции открыты</div>`;
+
+      if (expandedTradeId) {
+        const activeT = list.find(x => x.id === expandedTradeId);
+        if (activeT) setTimeout(() => initInlineChart(activeT), 20);
+      }
+    }
+
+    function renderInlineTradePanel(t) {
+      const tfs = ['1s','1m','5m','1h','4h','D'];
+      return `
+        <tr class="bg-[#070709]">
+          <td colspan="14" class="p-0 border-b border-tmm-border">
+            <div class="grid grid-cols-1 xl:grid-cols-12">
+              <!-- Chart Column (8 cols) -->
+              <div class="xl:col-span-8 border-r border-tmm-border flex flex-col">
+                <!-- Chart Top Header -->
+                <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-tmm-border bg-[#0b0b0d]">
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono font-bold text-xs ${t.side==='LONG'?'text-tmm-green':'text-tmm-redText'}">${t.side} ${t.ticker}</span>
+                    <div class="flex items-center gap-0.5 ml-2">
+                      ${tfs.map(tf => `<button onclick="setChartTF('${tf}','${t.id}')" class="tf-btn px-2 py-0.5 text-[11px] font-mono rounded border border-transparent text-tmm-muted hover:text-white cursor-pointer ${activeChartTF===tf?'active':''}">${tf}</button>`).join('')}
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button id="btn-replay-toggle" onclick="toggleTradeReplay('${t.id}')" class="bg-tmm-greenBg border border-tmm-green/40 text-tmm-green hover:bg-tmm-green hover:text-black text-[11px] px-2.5 py-0.5 rounded font-medium cursor-pointer">
+                      <i class="fa-solid fa-play mr-1"></i>Повторить сделку
+                    </button>
+                    <select onchange="chartState.replaySpeed=Number(this.value)" class="bg-tmm-bg border border-tmm-border rounded px-1.5 py-0.5 text-[10px] font-mono text-tmm-muted">
+                      <option value="1">1x</option>
+                      <option value="2">2x</option>
+                      <option value="5">5x</option>
+                    </select>
+                    <button onclick="zoomInlineChart(1.2)" class="w-6 h-6 rounded hover:bg-tmm-hover text-tmm-muted hover:text-white text-[11px] cursor-pointer" title="Приблизить"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+                    <button onclick="zoomInlineChart(0.8)" class="w-6 h-6 rounded hover:bg-tmm-hover text-tmm-muted hover:text-white text-[11px] cursor-pointer" title="Отдалить"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+                  </div>
+                </div>
+
+                <!-- Left Drawing Toolbar + Canvas -->
+                <div class="flex flex-1 min-h-[370px] relative">
+                  <div class="w-9 bg-[#0a0a0c] border-r border-tmm-border flex flex-col items-center py-2 gap-1.5">
+                    <button onclick="setChartTool('cursor','${t.id}')" class="tool-btn w-7 h-7 rounded border border-transparent flex items-center justify-center text-tmm-muted hover:text-white cursor-pointer ${chartState.tool==='cursor'?'active':''}" title="Курсор / Перемещение"><i class="fa-solid fa-arrow-pointer text-xs"></i></button>
+                    <button onclick="setChartTool('segment','${t.id}')" class="tool-btn w-7 h-7 rounded border border-transparent flex items-center justify-center text-tmm-muted hover:text-white cursor-pointer ${chartState.tool==='segment'?'active':''}" title="Сегмент (Alt + T)"><i class="fa-solid fa-slash text-xs"></i></button>
+                    <button onclick="setChartTool('hline','${t.id}')" class="tool-btn w-7 h-7 rounded border border-transparent flex items-center justify-center text-tmm-muted hover:text-white cursor-pointer ${chartState.tool==='hline'?'active':''}" title="Горизонтальный уровень"><i class="fa-solid fa-minus text-xs"></i></button>
+                    <button onclick="setChartTool('ruler','${t.id}')" class="tool-btn w-7 h-7 rounded border border-transparent flex items-center justify-center text-tmm-muted hover:text-white cursor-pointer ${chartState.tool==='ruler'?'active':''}" title="Линейка (%)"><i class="fa-solid fa-ruler text-xs"></i></button>
+                    <div class="flex-1"></div>
+                    <button onclick="clearTradeDrawings('${t.id}')" class="w-7 h-7 rounded hover:bg-tmm-redBg text-tmm-muted hover:text-tmm-redText flex items-center justify-center cursor-pointer" title="Удалить все рисунки"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                  </div>
+                  <div class="flex-1 relative bg-[#050506]">
+                    <div id="chart-ohlcv-bar" class="absolute top-1.5 left-2.5 z-10 text-[10px] font-mono text-tmm-muted pointer-events-none"></div>
+                    <canvas id="inlineTradeCanvas" class="w-full h-full block"></canvas>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Details Panel (4 cols) -->
+              <div class="xl:col-span-4 p-3 flex flex-col gap-3 bg-[#0a0a0c]">
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-semibold text-white">Описание</span>
+                    <button onclick="startVoiceDictation('desc-${t.id}', this)" class="text-tmm-muted hover:text-white text-xs cursor-pointer" title="Голосовой ввод"><i class="fa-solid fa-microphone"></i></button>
+                  </div>
+                  <textarea id="desc-${t.id}" rows="2" onchange="updateTradeField('${t.id}','description',this.value)" placeholder="Что происходило в сделке?" class="w-full bg-tmm-bg border border-tmm-border rounded-md p-2 text-xs text-white focus:outline-none focus:border-tmm-green">${t.description || ''}</textarea>
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-semibold text-white">Вывод</span>
+                    <button onclick="startVoiceDictation('conc-${t.id}', this)" class="text-tmm-muted hover:text-white text-xs cursor-pointer" title="Голосовой ввод"><i class="fa-solid fa-microphone"></i></button>
+                  </div>
+                  <textarea id="conc-${t.id}" rows="2" onchange="updateTradeField('${t.id}','conclusion',this.value)" placeholder="Что стоит запомнить на будущее?" class="w-full bg-tmm-bg border border-tmm-border rounded-md p-2 text-xs text-white focus:outline-none focus:border-tmm-green">${t.conclusion || ''}</textarea>
+                </div>
+
+                <!-- Orders Table -->
+                <div class="flex-1">
+                  <div class="text-xs font-semibold text-white mb-1.5">Ордера <span class="text-tmm-muted font-mono">${(t.orders || []).length}</span></div>
+                  <div class="max-h-40 overflow-y-auto border border-tmm-border rounded-md bg-tmm-bg">
+                    <table class="w-full text-[11px] font-mono">
+                      <thead class="text-tmm-muted border-b border-tmm-border text-[10px]">
+                        <tr><th class="py-1 px-2 text-left">Сторона</th><th class="py-1 px-1">Время</th><th class="py-1 px-1 text-right">Цена</th><th class="py-1 px-2 text-right">Сумма</th><th class="py-1 px-2 text-right">П/У</th></tr>
+                      </thead>
+                      <tbody class="divide-y divide-tmm-border/50">
+                        ${(t.orders || []).map(o => `
+                          <tr>
+                            <td class="py-1 px-2"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${o.side==='Покупка'?'bg-tmm-gold':'bg-tmm-blue'}"></span>${o.side}</td>
+                            <td class="py-1 px-1 text-tmm-muted text-center">${o.time}</td>
+                            <td class="py-1 px-1 text-right">${o.price}</td>
+                            <td class="py-1 px-2 text-right">${o.sum} $</td>
+                            <td class="py-1 px-2 text-right ${o.pnl>0?'text-tmm-green':o.pnl<0?'text-tmm-redText':'text-tmm-muted'}">${o.pnl ? (o.pnl>0?'+':'')+o.pnl+'$' : '0'}</td>
+                          </tr>`).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex items-center justify-between gap-2 pt-2 border-t border-tmm-border">
+                  <button onclick="deleteTrade('${t.id}')" class="text-[11px] text-tmm-muted hover:text-tmm-redText cursor-pointer"><i class="fa-solid fa-trash mr-1"></i>Удалить</button>
+                  <div class="flex gap-2">
+                    <button onclick="attachVideoLink('${t.id}')" class="bg-tmm-bg hover:bg-tmm-hover border border-tmm-border text-xs px-2.5 py-1 rounded cursor-pointer"><i class="fa-solid fa-link mr-1"></i>Ссылка</button>
+                    <button onclick="downloadChartScreenshot('${t.ticker}')" class="bg-white hover:bg-zinc-200 text-black font-semibold text-xs px-3 py-1 rounded cursor-pointer"><i class="fa-solid fa-camera mr-1"></i>Скриншот</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </td>
+        </tr>`;
+    }
+
+    function toggleExpandTrade(id) {
+      stopTradeReplay();
+      expandedTradeId = (expandedTradeId === id) ? null : id;
+      chartState.zoom = 1;
+      chartState.panX = 0;
+      chartState.draftPoint = null;
+      renderTradesTable();
+    }
+
+    function addTagToTrade(id, tag) {
+      if (!tag) return;
+      const t = trades.find(x => x.id === id);
+      if (!t) return;
+      t.reasons = t.reasons || [];
+      if (t.reasons.includes(tag)) t.reasons = t.reasons.filter(r => r !== tag);
+      else t.reasons.push(tag);
+      saveState(); renderTradesTable();
+    }
+
+    function updateTradeField(id, field, val) {
+      const t = trades.find(x => x.id === id);
+      if (!t) return;
+      t[field] = val;
+      saveState();
+      showToast('Сохранено');
+    }
+
+    function attachVideoLink(id) {
+      const t = trades.find(x => x.id === id);
+      if (!t) return;
+      const url = prompt('Вставь ссылку на видео (YouTube / TradingView / скриншот):', t.videoUrl || '');
+      if (url !== null) {
+        t.videoUrl = url.trim();
+        saveState();
+        showToast('Ссылка прикреплена к сделке');
+      }
+    }
+
+    function deleteTrade(id) {
+      if (!confirm('Удалить эту сделку из дневника?')) return;
+      trades = trades.filter(t => t.id !== id);
+      if (expandedTradeId === id) expandedTradeId = null;
+      saveState(); refreshAllViews();
+      showToast('Сделка удалена');
+    }
+
+    function setChartTF(tf, tradeId) {
+      activeChartTF = tf;
+      stopTradeReplay();
+      const t = trades.find(x => x.id === tradeId);
+      renderTradesTable();
+      if (t) setTimeout(() => initInlineChart(t), 20);
+    }
+
+    function setChartTool(tool, tradeId) {
+      chartState.tool = tool;
+      chartState.draftPoint = null;
+      const t = trades.find(x => x.id === tradeId);
+      renderTradesTable();
+      if (t) setTimeout(() => drawInlineChart(t), 20);
+    }
+
+    function clearTradeDrawings(tradeId) {
+      const t = trades.find(x => x.id === tradeId);
+      if (!t) return;
+      t.drawings = [];
+      saveState();
+      drawInlineChart(t);
+    }
+
+    function zoomInlineChart(factor) {
+      chartState.zoom = Math.min(3.5, Math.max(0.5, chartState.zoom * factor));
+      const t = trades.find(x => x.id === expandedTradeId);
+      if (t) drawInlineChart(t);
+    }
+
+    function generateCandlesForTrade(t, tf) {
+      const count = 65;
+      const stepMap = { '1s': 1000, '1m': 60000, '5m': 300000, '1h': 3600000, '4h': 14400000, 'D': 86400000 };
+      const step = stepMap[tf] || 60000;
+      const baseTs = Date.parse(`${t.date}T${t.time}Z`) || Date.now();
+      const entryIdx = 28;
+      const exitIdx = 33;
+      const volScale = Math.max(Math.abs(t.exit - t.entry) * 0.45, t.entry * 0.004);
+
+      // Deterministic pseudo-random based on trade id + tf
+      let seed = 0;
+      for (const ch of (t.id + tf)) seed = (seed * 31 + ch.charCodeAt(0)) % 999983;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+      const candles = [];
+      let p = t.entry - (t.exit - t.entry) * 0.6;
+      for (let i = 0; i < count; i++) {
+        let open = p;
+        let close = open + (rand() - 0.49) * volScale;
+        if (i === entryIdx) close = t.entry;
+        if (i > entryIdx && i < exitIdx) close = open + ((t.exit - t.entry) / (exitIdx - entryIdx)) + (rand() - 0.5) * volScale * 0.35;
+        if (i === exitIdx) close = t.exit;
+        const high = Math.max(open, close) + rand() * volScale * 0.45;
+        const low = Math.min(open, close) - rand() * volScale * 0.45;
+        const vol = Math.round(500 + rand() * 4000 * (i >= entryIdx && i <= exitIdx ? 3.2 : 1));
+        candles.push({ ts: baseTs + (i - entryIdx) * step, open, high, low, close, vol });
+        p = close;
+      }
+      chartState.candles = candles;
+      chartState.entryIdx = entryIdx;
+      chartState.exitIdx = exitIdx;
+    }
+
+    async function initInlineChart(t) {
+      generateCandlesForTrade(t, activeChartTF);
+      const canvas = document.getElementById('inlineTradeCanvas');
+      if (!canvas) return;
+
+      canvas.onwheel = e => { e.preventDefault(); zoomInlineChart(e.deltaY < 0 ? 1.12 : 0.88); };
+      canvas.onmousedown = e => {
+        if (chartState.tool === 'cursor') {
+          chartState.isDragging = true;
+          chartState.dragStartX = e.clientX;
+          chartState.dragStartPan = chartState.panX;
+        }
+      };
+      window.onmouseup = () => { chartState.isDragging = false; };
+      canvas.onmousemove = e => {
+        const rect = canvas.getBoundingClientRect();
+        chartState.hoverPos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        if (chartState.isDragging) chartState.panX = chartState.dragStartPan + (e.clientX - chartState.dragStartX);
+        drawInlineChart(t);
+      };
+      canvas.onmouseleave = () => { chartState.hoverPos = null; drawInlineChart(t); };
+      canvas.onclick = e => { e.stopPropagation(); handleChartClick(e, t); };
+      drawInlineChart(t);
+
+      // Try loading real historical OHLCV from Render FastAPI backend
+      if (serverOnline) {
+        try {
+          const tsMs = Date.parse(`${t.date}T${t.time}Z`) || Date.now();
+          const res = await fetch(`/api/candles?exchange=${encodeURIComponent(t.exchange)}&ticker=${encodeURIComponent(t.ticker)}&tf=${encodeURIComponent(activeChartTF)}&ts=${tsMs}`);
+          if (res.ok) {
+            const payload = await res.json();
+            if (Array.isArray(payload.candles) && payload.candles.length >= 10 && expandedTradeId === t.id) {
+              chartState.candles = payload.candles;
+              chartState.entryIdx = payload.entryIdx;
+              chartState.exitIdx = payload.exitIdx;
+              drawInlineChart(t);
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    function getChartMetrics(canvas, candles) {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const W = Math.max(420, rect.width), H = Math.max(360, rect.height);
+      const pad = { top: 28, right: 64, bottom: 26, left: 10 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+      const stepX = (plotW / Math.max(20, candles.length)) * chartState.zoom;
+      const xFor = i => pad.left + i * stepX + chartState.panX + stepX * 0.5;
+      const idxForX = x => Math.round((x - pad.left - chartState.panX - stepX * 0.5) / stepX);
+
+      let minP = Infinity, maxP = -Infinity;
+      candles.forEach(c => { if (c.low < minP) minP = c.low; if (c.high > maxP) maxP = c.high; });
+      minP = Math.min(minP, ...[minP]);
+      const margin = (maxP - minP) * 0.12 || 0.01;
+      minP -= margin; maxP += margin;
+      const yFor = p => pad.top + ((maxP - p) / (maxP - minP)) * (plotH * 0.82);
+      const priceForY = y => maxP - ((y - pad.top) / (plotH * 0.82)) * (maxP - minP);
+      return { W, H, pad, plotW, plotH, stepX, xFor, idxForX, yFor, priceForY, minP, maxP };
+    }
+
+    function handleChartClick(e, t) {
+      if (chartState.tool === 'cursor') return;
+      const canvas = document.getElementById('inlineTradeCanvas');
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+      const m = getChartMetrics(canvas, chartState.candles);
+      const pt = { idx: m.idxForX(mx), price: m.priceForY(my) };
+
+      t.drawings = t.drawings || [];
+      if (chartState.tool === 'hline') {
+        t.drawings.push({ type: 'hline', p1: pt });
+        saveState(); drawInlineChart(t);
+        return;
+      }
+      if (!chartState.draftPoint) {
+        chartState.draftPoint = pt;
+      } else {
+        t.drawings.push({ type: chartState.tool, p1: chartState.draftPoint, p2: pt });
+        chartState.draftPoint = null;
+        saveState();
+      }
+      drawInlineChart(t);
+    }
+
+    function drawInlineChart(t) {
+      const canvas = document.getElementById('inlineTradeCanvas');
+      if (!canvas) return;
+      const allCandles = chartState.candles;
+      const candles = chartState.replayActive ? allCandles.slice(0, Math.max(5, chartState.replayIdx)) : allCandles;
+      if (!candles.length) return;
+
+      const m = getChartMetrics(canvas, allCandles);
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = m.W * dpr;
+      canvas.height = m.H * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      ctx.fillStyle = '#050506';
+      ctx.fillRect(0, 0, m.W, m.H);
+
+      // Grid
+      ctx.strokeStyle = '#151518';
+      ctx.lineWidth = 1;
+      ctx.font = '10px JetBrains Mono';
+      ctx.fillStyle = '#71717a';
+      for (let g = 0; g <= 5; g++) {
+        const p = m.minP + ((m.maxP - m.minP) * g) / 5;
+        const y = m.yFor(p);
+        ctx.beginPath(); ctx.moveTo(m.pad.left, y); ctx.lineTo(m.W - m.pad.right, y); ctx.stroke();
+        ctx.fillText(p.toFixed(p > 100 ? 1 : 4), m.W - m.pad.right + 6, y + 3);
+      }
+
+      // Volume Histogram
+      const maxVol = Math.max(1, ...allCandles.map(c => c.vol));
+      const volBaseY = m.H - m.pad.bottom;
+      const candleW = Math.max(2, Math.min(12, m.stepX * 0.65));
+
+      candles.forEach((c, i) => {
+        const x = m.xFor(i);
+        if (x < m.pad.left - 15 || x > m.W - m.pad.right + 15) return;
+        const up = c.close >= c.open;
+        const vh = (c.vol / maxVol) * (m.plotH * 0.16);
+        ctx.fillStyle = up ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)';
+        ctx.fillRect(x - candleW / 2, volBaseY - vh, candleW, vh);
+
+        // Wick
+        ctx.strokeStyle = up ? '#10b981' : '#f43f5e';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, m.yFor(c.high)); ctx.lineTo(x, m.yFor(c.low)); ctx.stroke();
+
+        // Body
+        const yO = m.yFor(c.open), yC = m.yFor(c.close);
+        ctx.fillStyle = up ? '#10b981' : '#f43f5e';
+        ctx.fillRect(x - candleW / 2, Math.min(yO, yC), candleW, Math.max(1.5, Math.abs(yC - yO)));
+      });
+
+      // Entry & Exit Dashed Price Lines + Markers
+      const showEntry = !chartState.replayActive || chartState.replayIdx >= chartState.entryIdx;
+      const showExit = !chartState.replayActive || chartState.replayIdx >= chartState.exitIdx;
+      if (showEntry) {
+        const yE = m.yFor(t.entry);
+        ctx.strokeStyle = '#ef4444';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(m.xFor(chartState.entryIdx), yE); ctx.lineTo(m.W - m.pad.right, yE); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(m.W - m.pad.right, yE - 8, 60, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(t.entry.toFixed(t.entry > 100 ? 1 : 4), m.W - m.pad.right + 4, yE + 3);
+      }
+      if (showExit) {
+        const yX = m.yFor(t.exit);
+        ctx.strokeStyle = '#22c55e';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(m.xFor(chartState.exitIdx), yX); ctx.lineTo(m.W - m.pad.right, yX); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(m.W - m.pad.right, yX - 8, 60, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(t.exit.toFixed(t.exit > 100 ? 1 : 4), m.W - m.pad.right + 4, yX + 3);
+      }
+
+      // User Drawings
+      (t.drawings || []).forEach(dr => {
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 1.5;
+        if (dr.type === 'hline') {
+          const y = m.yFor(dr.p1.price);
+          ctx.beginPath(); ctx.moveTo(m.pad.left, y); ctx.lineTo(m.W - m.pad.right, y); ctx.stroke();
+        } else if (dr.p2) {
+          const x1 = m.xFor(dr.p1.idx), y1 = m.yFor(dr.p1.price);
+          const x2 = m.xFor(dr.p2.idx), y2 = m.yFor(dr.p2.price);
+          ctx.strokeStyle = dr.type === 'ruler' ? '#0ea5e9' : '#22c55e';
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.beginPath(); ctx.arc(x1, y1, 3, 0, Math.PI * 2); ctx.arc(x2, y2, 3, 0, Math.PI * 2); ctx.fill();
+          if (dr.type === 'ruler') {
+            const diffPct = ((dr.p2.price - dr.p1.price) / dr.p1.price * 100).toFixed(2);
+            ctx.fillStyle = '#0ea5e9';
+            ctx.fillText(`${diffPct >= 0 ? '+' : ''}${diffPct}%`, (x1 + x2) / 2, Math.min(y1, y2) - 6);
+          }
+        }
+      });
+
+      // Crosshair & OHLCV bar
+      const ohlcBar = document.getElementById('chart-ohlcv-bar');
+      if (chartState.hoverPos) {
+        const { x, y } = chartState.hoverPos;
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(x, m.pad.top); ctx.lineTo(x, m.H - m.pad.bottom); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(m.pad.left, y); ctx.lineTo(m.W - m.pad.right, y); ctx.stroke();
+        ctx.setLineDash([]);
+
+        const idx = Math.max(0, Math.min(candles.length - 1, m.idxForX(x)));
+        const hc = candles[idx];
+        if (hc && ohlcBar) {
+          const dStr = new Date(hc.ts).toISOString().slice(11, 19);
+          const chg = ((hc.close - hc.open) / hc.open * 100).toFixed(2);
+          ohlcBar.innerHTML = `T: ${dStr} &nbsp; O: ${hc.open.toFixed(4)} H: ${hc.high.toFixed(4)} L: ${hc.low.toFixed(4)} C: ${hc.close.toFixed(4)} &nbsp; <span class="${chg>=0?'text-tmm-green':'text-tmm-redText'}">${chg>=0?'+':''}${chg}%</span>`;
+        }
+      }
+    }
+
+    function toggleTradeReplay(tradeId) {
+      const t = trades.find(x => x.id === tradeId);
+      if (!t) return;
+      if (chartState.replayActive) {
+        stopTradeReplay();
+        drawInlineChart(t);
+        return;
+      }
+      chartState.replayActive = true;
+      chartState.replayIdx = Math.max(5, chartState.entryIdx - 8);
+      const btn = document.getElementById('btn-replay-toggle');
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-stop mr-1"></i>Стоп';
+
+      chartState.replayTimer = setInterval(() => {
+        chartState.replayIdx += 1;
+        drawInlineChart(t);
+        if (chartState.replayIdx >= chartState.candles.length) {
+          stopTradeReplay();
+        }
+      }, Math.max(80, 420 / chartState.replaySpeed));
+    }
+
+    function stopTradeReplay() {
+      clearInterval(chartState.replayTimer);
+      chartState.replayActive = false;
+      const btn = document.getElementById('btn-replay-toggle');
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-play mr-1"></i>Повторить сделку';
+    }
+
+    function downloadChartScreenshot(ticker) {
+      const canvas = document.getElementById('inlineTradeCanvas');
+      if (!canvas) return;
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `TMM_${ticker}_${activeChartTF}.png`;
+      a.click();
+      showToast('Скриншот графика скачан (PNG)');
+    }
+
+    // Keyboard shortcut Alt+T for Segment drawing tool
+    window.addEventListener('keydown', e => {
+      if (e.altKey && (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'е') && expandedTradeId) {
+        e.preventDefault();
+        setChartTool('segment', expandedTradeId);
+        showToast('Инструмент: Сегмент (Alt+T)');
+      }
+    });
+
+    // Manual trade modal & CSV export
+    function openAddTradeModal() { document.getElementById('add-trade-modal').classList.remove('hidden'); }
+    function closeAddTradeModal() { document.getElementById('add-trade-modal').classList.add('hidden'); }
+    function submitManualTrade() {
+      const ticker = document.getElementById('m-ticker').value.trim().toUpperCase() || 'BTCUSDT';
+      const exchange = document.getElementById('m-exchange').value;
+      const side = document.getElementById('m-side').value;
+      const volume = Number(document.getElementById('m-volume').value) || 1000;
+      const entry = Number(document.getElementById('m-entry').value) || 100;
+      const exit = Number(document.getElementById('m-exit').value) || 101;
+      const reason = document.getElementById('m-reason').value;
+      const duration = document.getElementById('m-duration').value || '5 с';
+
+      const pct = +(((exit - entry) / entry * 100) * (side === 'LONG' ? 1 : -1)).toFixed(2);
+      const fee = +(volume * 0.0008).toFixed(2);
+      const pnl = +((volume * pct / 100) - fee).toFixed(2);
+      const now = new Date();
+      const date = now.toISOString().slice(0, 10);
+      const time = now.toTimeString().slice(0, 8);
+
+      trades.unshift({
+        id: 't_' + Date.now(), ticker, category: 'Скальпинг', side, pct, exchange,
+        reasons: [reason], date, time, duration, depX: +(volume / (appSettings.deposit || 1000)).toFixed(1),
+        screener: { natr: '1,40%', vol24: '450 млн $', range24: '6,8%' },
+        entry, exit, pnl, volume, fee, description: '', conclusion: '', videoUrl: '', screenshotUrl: '', drawings: [],
+        orders: makeDefaultOrders(side, time, entry, exit, volume, pnl)
+      });
+      closeAddTradeModal(); saveState(); refreshAllViews();
+      showToast(`Сделка ${ticker} добавлена`);
+    }
+
+    function exportTradesCSV() {
+      const header = 'Date,Time,Exchange,Ticker,Side,Entry,Exit,Volume,Fee,PnL,Pct,Duration,Reasons\n';
+      const rows = getFilteredTrades().map(t =>
+        `${t.date},${t.time},${t.exchange},${t.ticker},${t.side},${t.entry},${t.exit},${t.volume},${t.fee},${t.pnl},${t.pct},"${t.duration}","${(t.reasons||[]).join(';')}"`
+      ).join('\n');
+      const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `tmm_trades_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+    }
+
+    // =========================================================================
+    // 7. TAB 3: JOURNAL (YEAR / MONTH / WEEK / DAY)
+    // =========================================================================
+    function openJournalLevel(level) {
+      activeJournalLevel = level;
+      switchTab('journal');
+    }
+
+    function renderJournal() {
+      ['year','month','week','day'].forEach(l => {
+        const b = document.getElementById('jl-btn-' + l);
+        b.className = `px-3 py-1 rounded cursor-pointer ${activeJournalLevel === l ? 'bg-tmm-hover text-white font-semibold' : 'text-tmm-muted hover:text-white'}`;
+      });
+
+      const list = getFilteredTrades();
+      const box = document.getElementById('journal-content');
+
+      if (activeJournalLevel === 'year') {
+        const byMonth = {};
+        list.forEach(t => {
+          const ym = t.date.slice(0, 7);
+          if (!byMonth[ym]) byMonth[ym] = [];
+          byMonth[ym].push(t);
+        });
+        const months = Object.keys(byMonth).sort().reverse();
+        box.innerHTML = `<div class="space-y-4">
+          ${months.map(ym => {
+            const mt = byMonth[ym];
+            const [yr, mo] = ym.split('-');
+            const pnl = mt.reduce((s, t) => s + t.pnl, 0);
+            const vol = mt.reduce((s, t) => s + t.volume, 0);
+            const wr = Math.round(mt.filter(t => t.pnl > 0).length / mt.length * 100);
+            return `<div class="bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                  <span class="text-base font-bold text-white">${MONTHS_RU[Number(mo)-1]} ${yr}</span>
+                  <button onclick="selectedJournalDate='${ym}-01'; openJournalLevel('month')" class="bg-tmm-bg border border-tmm-border hover:border-tmm-green text-xs px-2.5 py-1 rounded cursor-pointer">Анализ месяца</button>
+                </div>
+                <div class="flex gap-4 font-mono text-xs">
+                  <span class="${pnl>=0?'text-tmm-green':'text-tmm-redText'} font-bold">${pnl>=0?'+':''}${pnl.toFixed(2)} $</span>
+                  <span class="text-tmm-muted">${mt.length} сделок</span>
+                  <span class="text-tmm-muted">Объём: ${vol.toLocaleString('ru-RU')} $</span>
+                  <span class="text-white">WR: ${wr}%</span>
+                </div>
+              </div>
+              <input value="${(journalNotes[ym] || '').replace(/"/g,'&quot;')}" onchange="saveJournalNote('${ym}', this.value)" placeholder="Добавить заметку за ${MONTHS_RU[Number(mo)-1]}..." class="w-full bg-tmm-bg border border-tmm-border rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-tmm-green" />
+            </div>`;
+          }).join('') || '<div class="text-tmm-muted p-6 text-center">Нет сделок</div>'}
+        </div>`;
+        return;
+      }
+
+      // Month / Week / Day unified detailed analyzer
+      let scoped = list;
+      let label = selectedJournalDate;
+      if (activeJournalLevel === 'month') {
+        const ym = selectedJournalDate.slice(0, 7);
+        scoped = list.filter(t => t.date.startsWith(ym));
+        label = `Месяц ${ym}`;
+      } else if (activeJournalLevel === 'week') {
+        scoped = list.slice(0, 7);
+        label = `Текущая неделя`;
+      } else {
+        scoped = list.filter(t => t.date === selectedJournalDate);
+        label = `День ${selectedJournalDate}`;
+      }
+
+      const pnl = scoped.reduce((s, t) => s + t.pnl, 0);
+      const fee = scoped.reduce((s, t) => s + t.fee, 0);
+      const wins = scoped.filter(t => t.pnl > 0);
+      const losses = scoped.filter(t => t.pnl < 0);
+      const wr = scoped.length ? Math.round(wins.length / scoped.length * 100) : 0;
+      const sumW = wins.reduce((s, t) => s + t.pnl, 0);
+      const sumL = Math.abs(losses.reduce((s, t) => s + t.pnl, 0));
+      const pf = sumL > 0 ? (sumW / sumL).toFixed(2) : '—';
+      const longs = scoped.filter(t => t.side === 'LONG').length;
+      const noteKey = `${activeJournalLevel}_${label}`;
+
+      box.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div class="lg:col-span-8 bg-tmm-card border border-tmm-border rounded-lg p-4 space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-white">${label}</span>
+              <span class="text-xs text-tmm-muted font-mono">${scoped.length} сделок</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              <div class="bg-tmm-bg border border-tmm-border rounded p-2.5"><div class="font-mono font-bold text-white">${wr}%</div><div class="text-[10px] text-tmm-muted">Процент побед (${wins.length}/${scoped.length})</div></div>
+              <div class="bg-tmm-bg border border-tmm-border rounded p-2.5"><div class="font-mono font-bold ${pnl>=0?'text-tmm-green':'text-tmm-redText'}">${pnl>=0?'+':''}${pnl.toFixed(2)} $</div><div class="text-[10px] text-tmm-muted">Чистая прибыль</div></div>
+              <div class="bg-tmm-bg border border-tmm-border rounded p-2.5"><div class="font-mono font-bold text-white">${pf}</div><div class="text-[10px] text-tmm-muted">Коэф. прибыли</div></div>
+              <div class="bg-tmm-bg border border-tmm-border rounded p-2.5"><div class="font-mono font-bold text-white">${longs} / ${scoped.length - longs}</div><div class="text-[10px] text-tmm-muted">Лонги / Шорты</div></div>
+              <div class="bg-tmm-bg border border-tmm-border rounded p-2.5"><div class="font-mono font-bold text-white">${fee.toFixed(2)} $</div><div class="text-[10px] text-tmm-muted">Комиссия</div></div>
+            </div>
+            <div class="space-y-1.5">
+              ${scoped.map(t => `
+                <div onclick="expandedTradeId='${t.id}'; switchTab('trades')" class="bg-tmm-bg hover:bg-tmm-hover border border-tmm-border rounded px-3 py-2 flex items-center justify-between text-xs cursor-pointer">
+                  <div class="flex items-center gap-2">
+                    <span class="${t.side==='LONG'?'side-long':'side-short'}">${t.side}</span>
+                    <span class="font-mono font-bold text-white">${t.ticker}</span>
+                    <span class="text-tmm-muted text-[11px]">${t.date} ${t.time}</span>
+                  </div>
+                  <span class="font-mono font-semibold ${t.pnl>=0?'text-tmm-green':'text-tmm-redText'}">${t.pnl>=0?'+':''}${t.pnl.toFixed(2)} $</span>
+                </div>`).join('') || '<div class="text-tmm-muted text-xs py-6 text-center">За этот период сделок не было</div>'}
+            </div>
+          </div>
+
+          <div class="lg:col-span-4 bg-tmm-card border border-tmm-border rounded-lg p-4 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-white">Заметка периода</span>
+              <button onclick="startVoiceDictation('jnote-area', this)" class="text-tmm-muted hover:text-white text-xs cursor-pointer"><i class="fa-solid fa-microphone"></i></button>
+            </div>
+            <textarea id="jnote-area" rows="8" onchange="saveJournalNote('${noteKey}', this.value)" placeholder="Разбор психологии и ключевые уроки..." class="flex-1 bg-tmm-bg border border-tmm-border rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-tmm-green">${journalNotes[noteKey] || ''}</textarea>
+          </div>
+        </div>`;
+    }
+
+    function saveJournalNote(key, val) {
+      journalNotes[key] = val;
+      saveState();
+      showToast('Заметка журнала сохранена');
+    }
+
+    // =========================================================================
+    // 8. TAB 4: AI COACH
+    // =========================================================================
+    function renderCoach() {
+      const list = getFilteredTrades();
+      const byTag = {};
+      list.forEach(t => (t.reasons || ['без тега']).forEach(r => { byTag[r] = (byTag[r] || 0) + t.pnl; }));
+      const entries = Object.entries(byTag).sort((a, b) => b[1] - a[1]);
+      const maxAbs = Math.max(1, ...entries.map(e => Math.abs(e[1])));
+
+      document.getElementById('coach-setups-bars').innerHTML = entries.map(([tag, val]) => {
+        const pct = Math.min(100, Math.round(Math.abs(val) / maxAbs * 100));
+        return `<div class="space-y-1 text-xs">
+          <div class="flex justify-between font-mono"><span>${tag}</span><span class="${val>=0?'text-tmm-green':'text-tmm-redText'}">${val>=0?'+':''}${val.toFixed(2)} $</span></div>
+          <div class="h-1.5 bg-tmm-bg rounded-full overflow-hidden"><div class="${val>=0?'bg-tmm-green':'bg-tmm-red'} h-full" style="width:${pct}%"></div></div>
+        </div>`;
+      }).join('');
+
+      const losingSum = entries.filter(e => e[1] < 0).reduce((s, e) => s + e[1], 0);
+      const curTotal = list.reduce((s, t) => s + t.pnl, 0);
+      document.getElementById('coach-key-insight').innerHTML =
+        `<b class="text-tmm-gold">Вывод ИИ-Коуча:</b> Если убрать убыточные сетапы (${entries.filter(e=>e[1]<0).map(e=>e[0]).join(', ') || 'нет'}), твой чистый результат вырастет с <b>${curTotal.toFixed(2)} $</b> до <b class="text-tmm-green">+${(curTotal - losingSum).toFixed(2)} $</b>.`;
+
+      const log = document.getElementById('coach-chat-log');
+      if (!log.innerHTML.trim()) {
+        appendCoachMsg('ai', 'Привет! Я проанализировал все твои сделки. Нажми на любой быстрый вопрос сверху или напиши свой.');
+      }
+    }
+
+    function appendCoachMsg(role, html) {
+      const log = document.getElementById('coach-chat-log');
+      log.innerHTML += `<div class="${role==='user' ? 'ml-auto bg-tmm-hover text-white' : 'mr-auto bg-tmm-bg border border-tmm-border text-tmm-text'} max-w-[85%] rounded-lg px-3 py-2 leading-relaxed">${html}</div>`;
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function sendCoachInput() {
+      const inp = document.getElementById('coach-input');
+      const q = inp.value.trim();
+      if (!q) return;
+      inp.value = '';
+      askCoach(q);
+    }
+
+    function askCoach(q) {
+      appendCoachMsg('user', q);
+      const list = getFilteredTrades();
+      const total = list.reduce((s, t) => s + t.pnl, 0);
+      const fees = list.reduce((s, t) => s + t.fee, 0);
+      const longs = list.filter(t => t.side === 'LONG');
+      const shorts = list.filter(t => t.side === 'SHORT');
+      const longPnl = longs.reduce((s, t) => s + t.pnl, 0);
+      const shortPnl = shorts.reduce((s, t) => s + t.pnl, 0);
+      const sorted = list.slice().sort((a, b) => b.pnl - a.pnl);
+      const best = sorted[0], worst = sorted[sorted.length - 1];
+
+      let reply = '';
+      const ql = q.toLowerCase();
+      if (ql.includes('лонг') || ql.includes('шорт')) {
+        reply = `<b>LONG (${longs.length} сделок):</b> ${longPnl>=0?'+':''}${longPnl.toFixed(2)} $<br/><b>SHORT (${shorts.length} сделок):</b> ${shortPnl>=0?'+':''}${shortPnl.toFixed(2)} $<br/>Рекомендация: делай упор на ${longPnl >= shortPnl ? 'лонговые' : 'шортовые'} формации.`;
+      } else if (ql.includes('худш') || ql.includes('лучш')) {
+        reply = best && worst
+          ? `Лучшая: <b>${best.ticker}</b> (<span class="text-tmm-green">+${best.pnl.toFixed(2)} $</span>, ${(best.reasons||[]).join(', ')})<br/>Худшая: <b>${worst.ticker}</b> (<span class="text-tmm-redText">${worst.pnl.toFixed(2)} $</span>, ${(worst.reasons||[]).join(', ')})`
+          : 'Недостаточно сделок.';
+      } else if (ql.includes('слив')) {
+        const lossTrades = list.filter(t => t.pnl < 0).sort((a,b) => a.pnl - b.pnl).slice(0, 3);
+        reply = `Топ-3 утечки денег:<br/>` + lossTrades.map(t => `• <b>${t.ticker}</b>: ${t.pnl.toFixed(2)} $ (${(t.reasons||['без тега']).join(', ')})`).join('<br/>') + `<br/>Плюс комиссии съели <b>${fees.toFixed(2)} $</b>.`;
+      } else {
+        const wr = list.length ? Math.round(list.filter(t => t.pnl > 0).length / list.length * 100) : 0;
+        reply = `За выборку <b>${list.length} сделок</b> чистый PnL: <b>${total>=0?'+':''}${total.toFixed(2)} $</b>, Winrate: <b>${wr}%</b>, комиссии: <b>${fees.toFixed(2)} $</b>.<br/>Главный резерв роста — жесткий стоп на сделках с высоким NATR и исключение тегов «мисклик» и «лудка».`;
+      }
+      setTimeout(() => appendCoachMsg('ai', reply), 250);
+    }
+
+    // =========================================================================
+    // 9. TAB 5: NOTES + VOICE DICTATION
+    // =========================================================================
+    function renderNotesFeed() {
+      document.getElementById('notes-feed-list').innerHTML = notesFeed.map(n => `
+        <div class="bg-tmm-card border border-tmm-border rounded-lg p-3.5 flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-mono text-tmm-muted">${n.date}</span>
+            <span class="tag-pill">${n.tag || '#заметка'}</span>
+          </div>
+          <p class="text-xs text-tmm-text leading-relaxed">${n.text}</p>
+          <button onclick="deleteGeneralNote('${n.id}')" class="self-end text-[10px] text-tmm-muted hover:text-tmm-redText cursor-pointer">Удалить</button>
+        </div>`).join('');
+    }
+
+    function addGeneralNote() {
+      const txt = document.getElementById('new-note-text').value.trim();
+      const tag = document.getElementById('new-note-tag').value.trim() || '#дневник';
+      if (!txt) return;
+      notesFeed.unshift({ id: 'n_' + Date.now(), date: new Date().toISOString().slice(0, 10), tag, text: txt });
+      document.getElementById('new-note-text').value = '';
+      saveState(); renderNotesFeed();
+      showToast('Заметка добавлена');
+    }
+
+    function deleteGeneralNote(id) {
+      notesFeed = notesFeed.filter(n => n.id !== id);
+      saveState(); renderNotesFeed();
+    }
+
+    function startVoiceDictation(targetId, btnEl) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { showToast('Голосовой ввод поддерживается в Chrome / Edge'); return; }
+      const rec = new SR();
+      rec.lang = 'ru-RU';
+      rec.interimResults = false;
+      btnEl.classList.add('recording-pulse');
+      rec.onresult = ev => {
+        const transcript = ev.results[0][0].transcript;
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.value = (el.value ? el.value + ' ' : '') + transcript;
+          el.dispatchEvent(new Event('change'));
+        }
+      };
+      rec.onend = () => btnEl.classList.remove('recording-pulse');
+      rec.onerror = () => { btnEl.classList.remove('recording-pulse'); showToast('Микрофон недоступен'); };
+      rec.start();
+      showToast('Говори... (идёт запись)');
+    }
+
+    // =========================================================================
+    // 10. TAB 6: RISK MANAGEMENT SIMULATOR
+    // =========================================================================
+    function renderRiskSimulator() {
+      const bal = Number(document.getElementById('risk-balance').value) || 1000;
+      const dailyPct = Number(document.getElementById('risk-daily-pct').value) || 2.5;
+      const maxTradeLoss = Number(document.getElementById('risk-trade-usd').value) || 15;
+      const maxX = Number(document.getElementById('risk-max-x').value) || 2;
+      const dailyLimitUsd = bal * (dailyPct / 100);
+
+      const chrono = getFilteredTrades().slice().sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
+      let rawCum = 0, rmCum = 0;
+      const rawSeries = [0], rmSeries = [0];
+      const dayLoss = {};
+      const blocked = [];
+
+      chrono.forEach(t => {
+        rawCum += t.pnl;
+        rawSeries.push(rawCum);
+
+        const curDayLoss = dayLoss[t.date] || 0;
+        const tradeX = t.volume / Math.max(bal, 1);
+        if (curDayLoss <= -dailyLimitUsd) {
+          blocked.push({ t, reason: 'Превышен дневной лимит' });
+        } else if (tradeX > maxX) {
+          blocked.push({ t, reason: `Плечо ${tradeX.toFixed(1)}× > ${maxX}×` });
+        } else {
+          const cappedPnl = t.pnl < -maxTradeLoss ? -maxTradeLoss : t.pnl;
+          rmCum += cappedPnl;
+          if (cappedPnl < 0) dayLoss[t.date] = curDayLoss + cappedPnl;
+          if (t.pnl < -maxTradeLoss) blocked.push({ t, reason: `Убыток обрезан на -${maxTradeLoss}$` });
+        }
+        rmSeries.push(rmCum);
+      });
+
+      document.getElementById('risk-no-rm-lbl').textContent = `Без риск-менеджмента: ${rawCum>=0?'+':''}${rawCum.toFixed(2)} $`;
+      document.getElementById('risk-with-rm-lbl').textContent = `С риск-менеджментом: ${rmCum>=0?'+':''}${rmCum.toFixed(2)} $`;
+
+      document.getElementById('risk-blocked-list').innerHTML = blocked.map(b => `
+        <div class="bg-tmm-card border border-tmm-border rounded px-2.5 py-1.5 flex justify-between items-center">
+          <div><b class="text-white font-mono">${b.t.ticker}</b> <span class="text-tmm-muted">${b.reason}</span></div>
+          <span class="font-mono ${b.t.pnl>=0?'text-tmm-green':'text-tmm-redText'}">${b.t.pnl.toFixed(1)}$</span>
+        </div>`).join('') || '<div class="text-tmm-green">Все сделки в рамках лимитов!</div>';
+
+      // Draw dual curve
+      const canvas = document.getElementById('riskSimCanvas');
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(300, rect.width) * dpr;
+      canvas.height = Math.max(200, rect.height) * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width, H = rect.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const allVals = [...rawSeries, ...rmSeries];
+      const minV = Math.min(0, ...allVals) - 5, maxV = Math.max(10, ...allVals) + 5;
+      const pad = 24;
+      const xFor = i => pad + (i / Math.max(1, rawSeries.length - 1)) * (W - pad * 2);
+      const yFor = v => pad + ((maxV - v) / (maxV - minV)) * (H - pad * 2);
+
+      // Zero line
+      ctx.strokeStyle = '#27272a';
+      ctx.beginPath(); ctx.moveTo(pad, yFor(0)); ctx.lineTo(W - pad, yFor(0)); ctx.stroke();
+
+      const drawLine = (arr, color) => {
+        ctx.beginPath();
+        arr.forEach((v, i) => i === 0 ? ctx.moveTo(xFor(i), yFor(v)) : ctx.lineTo(xFor(i), yFor(v)));
+        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+      };
+      drawLine(rawSeries, '#ef4444');
+      drawLine(rmSeries, '#22c55e');
+    }
+
+    // =========================================================================
+    // 11. TAB 7: API KEYS & REAL EXCHANGE SYNC
+    // =========================================================================
+    function togglePassphraseField() {
+      const ex = document.getElementById('api-ex-select').value;
+      document.getElementById('api-passphrase-wrap').classList.toggle('hidden', !['okx','bitget','kucoin'].includes(ex));
+    }
+
+    function renderApisTab() {
+      const totBal = apiKeys.reduce((s, a) => s + (Number(a.balance) || 0), 0);
+      document.getElementById('api-total-balance').textContent = `Баланс: ${totBal.toFixed(2)} $`;
+
+      const list = document.getElementById('api-keys-list');
+      if (!apiKeys.length) {
+        list.innerHTML = `<div class="text-xs text-tmm-muted py-6 text-center">Пока нет подключённых ключей. Добавь первый ключ слева.</div>`;
+        return;
+      }
+      list.innerHTML = apiKeys.map(a => `
+        <div class="bg-tmm-bg border border-tmm-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <span class="w-2 h-2 rounded-full bg-tmm-green"></span>
+            <div>
+              <div class="text-xs font-semibold text-white uppercase">${a.exchange} <span class="text-tmm-muted font-normal normal-case">· ${a.label}</span></div>
+              <div class="text-[11px] font-mono text-tmm-muted">Key: ${a.mask} · Read-Only ${a.hasPass ? '· Passphrase ✓' : ''}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-xs text-tmm-green mr-2">${(Number(a.balance)||0).toFixed(2)} $</span>
+            <button onclick="syncSingleApi('${a.exchange}')" class="bg-tmm-card hover:bg-tmm-hover border border-tmm-border text-xs px-2.5 py-1 rounded cursor-pointer"><i class="fa-solid fa-rotate mr-1"></i>Синхр.</button>
+            <button onclick="deleteApiKey('${a.id}')" class="bg-tmm-redBg hover:bg-tmm-red text-tmm-redText hover:text-white text-xs px-2 py-1 rounded cursor-pointer"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>`).join('');
+    }
+
+    async function addNewApiKey() {
+      const exchange = document.getElementById('api-ex-select').value;
+      const label = document.getElementById('api-label-input').value.trim() || exchange;
+      const key = document.getElementById('api-key-input').value.trim();
+      const secret = document.getElementById('api-secret-input').value.trim();
+      const pass = document.getElementById('api-passphrase-input').value.trim();
+      if (!key || !secret) { showToast('Введите API Key и Secret Key'); return; }
+      if (['okx','bitget','kucoin'].includes(exchange) && !pass) { showToast(`Для ${exchange.toUpperCase()} требуется Passphrase`); return; }
+
+      if (serverOnline) {
+        try {
+          showToast(`Проверка и шифрование ключа ${exchange.toUpperCase()}...`);
+          const res = await fetch('/api/keys', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ exchange, label, api_key: key, api_secret: secret, passphrase: pass })
+          });
+          const data = await res.json();
+          if (!res.ok) { showToast(data.detail || 'Ошибка проверки ключа'); return; }
+          apiKeys = data.apiKeys;
+          document.getElementById('api-key-input').value = '';
+          document.getElementById('api-secret-input').value = '';
+          document.getElementById('api-passphrase-input').value = '';
+          saveState(); renderApisTab(); refreshAllViews();
+          showToast(`Ключ ${exchange.toUpperCase()} подключён на сервере!`);
+          return;
+        } catch (_) {
+          showToast('Ошибка связи с сервером');
+          return;
+        }
+      }
+
+      apiKeys.push({ id:'a_'+Date.now(), exchange, label, mask:key.slice(0,4)+'...'+key.slice(-3), hasPass:['okx','bitget','kucoin'].includes(exchange), balance:500 });
+      document.getElementById('api-key-input').value = '';
+      document.getElementById('api-secret-input').value = '';
+      document.getElementById('api-passphrase-input').value = '';
+      saveState(); renderApisTab(); refreshAllViews();
+      showToast(`Ключ ${exchange.toUpperCase()} добавлен (Demo режим)`);
+    }
+
+    async function deleteApiKey(id) {
+      if (serverOnline) {
+        try { await fetch(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch (_) {}
+      }
+      apiKeys = apiKeys.filter(a => a.id !== id);
+      saveState(); renderApisTab(); refreshAllViews();
+    }
+
+    async function syncSingleApi(exchange) {
+      if (serverOnline) {
+        const keyObj = apiKeys.find(a => a.exchange === exchange);
+        if (!keyObj) { showToast(`Нет ключа для ${exchange.toUpperCase()}`); return; }
+        const symbolsRaw = (document.getElementById('api-sync-symbols')?.value || '').trim();
+        const symbols = symbolsRaw ? symbolsRaw.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : [];
+        try {
+          showToast(`Синхронизация с ${exchange.toUpperCase()}...`);
+          const res = await fetch(`/api/sync/${encodeURIComponent(keyObj.id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbols })
+          });
+          const data = await res.json();
+          if (!res.ok) { showToast(data.detail || `Ошибка API ${exchange.toUpperCase()}`); return; }
+          if (Array.isArray(data.trades)) {
+            const existingIds = new Set(trades.map(t => t.id));
+            let added = 0;
+            data.trades.forEach(nt => { if (!existingIds.has(nt.id)) { trades.unshift(nt); added++; } });
+            if (typeof data.balance === 'number') keyObj.balance = data.balance;
+            saveState(); refreshAllViews();
+            showToast(`${exchange.toUpperCase()}: загружено ${added} новых сделок`);
+          }
+          return;
+        } catch (_) {
+          showToast(`Ошибка соединения с ${exchange.toUpperCase()}`);
+          return;
+        }
+      }
+
+      // Demo fallback
+      const tickers = ['SOLUSDT','SUIUSDT','XRPUSDT','TONUSDT','EVAAUSDT','BTCUSDT'];
+      const tk = tickers[Math.floor(Math.random()*tickers.length)];
+      const side = Math.random() > 0.4 ? 'LONG' : 'SHORT';
+      const entry = +(1 + Math.random()*20).toFixed(4);
+      const pct = +((Math.random()*3.0) - 0.9).toFixed(2);
+      const exit = +(entry * (1 + (side==='LONG'?pct:-pct)/100)).toFixed(4);
+      const vol = Math.round(700 + Math.random()*1600);
+      const fee = +(vol * 0.0006).toFixed(2);
+      const pnl = +((vol * (pct/100)) - fee).toFixed(2);
+      const time = new Date().toTimeString().slice(0,8);
+      trades.unshift({
+        id:'t_'+Date.now(), ticker:tk, category:'Скальпинг', side, pct, exchange,
+        reasons:[ENTRY_TAGS[Math.floor(Math.random()*ENTRY_TAGS.length)]],
+        date:new Date().toISOString().slice(0,10), time,
+        duration: Math.random()>0.5 ? `${Math.floor(450+Math.random()*450)} мс` : `${Math.floor(2+Math.random()*20)} с`,
+        depX: +(vol/1000).toFixed(1),
+        screener:{ natr:`${(1+Math.random()*3.5).toFixed(2).replace('.',',')}%`, vol24:`${Math.floor(80+Math.random()*900)} млн $`, range24:`${(4+Math.random()*25).toFixed(1).replace('.',',')}%` },
+        entry, exit, pnl, volume:vol, fee, description:'', conclusion:'', videoUrl:'', screenshotUrl:'', drawings:[],
+        orders: makeDefaultOrders(side, time, entry, exit, vol, pnl)
+      });
+      saveState(); refreshAllViews();
+      showToast(`${exchange.toUpperCase()}: демо-сделка ${tk} (${pnl>=0?'+':''}${pnl} $)`);
+    }
+
+    async function syncAllApis() {
+      if (serverOnline) {
+        if (!apiKeys.length) { showToast('Сначала добавь хотя бы один API-ключ'); return; }
+        for (const a of apiKeys) await syncSingleApi(a.exchange);
+        return;
+      }
+      const ex = apiKeys.length ? apiKeys[Math.floor(Math.random()*apiKeys.length)].exchange : 'binance';
+      syncSingleApi(ex);
+    }
+
+    // =========================================================================
+    // 12. TAB 8: SETTINGS & JSON BACKUP
+    // =========================================================================
+    function renderSettingsTab() {
+      document.getElementById('setting-default-tf').value = appSettings.defaultTf || '1m';
+      document.getElementById('setting-deposit').value = appSettings.deposit || 1000;
+    }
+
+    function updateAppSettings() {
+      appSettings.defaultTf = document.getElementById('setting-default-tf').value;
+      appSettings.deposit = Number(document.getElementById('setting-deposit').value) || 1000;
+      activeChartTF = appSettings.defaultTf;
+      saveState();
+      showToast('Настройки сохранены');
+    }
+
+    function downloadBackupJSON() {
+      const payload = { version: 1, exportedAt: new Date().toISOString(), trades, notesFeed, journalNotes, boards, activeBoardId, appSettings };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tmm_journal_backup_${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Бэкап JSON скачан');
+    }
+
+    function restoreBackupJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (Array.isArray(data.trades)) trades = data.trades;
+          if (Array.isArray(data.notesFeed)) notesFeed = data.notesFeed;
+          if (data.journalNotes) journalNotes = data.journalNotes;
+          if (Array.isArray(data.boards)) boards = data.boards;
+          if (data.appSettings) appSettings = data.appSettings;
+          saveState(); refreshAllViews();
+          showToast('Данные восстановлены из бэкапа');
+        } catch (_) {
+          showToast('Ошибка чтения JSON');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function resetDemoData() {
+      if (!confirm('Сбросить все данные к исходным демо-сделкам?')) return;
+      trades = structuredClone(DEFAULT_TRADES);
+      boards = structuredClone(DEFAULT_BOARDS);
+      activeBoardId = 'main';
+      saveState(); refreshAllViews();
+      showToast('Сброшено к демо');
+    }
+
+    // =========================================================================
+    // INIT
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      if (activeTab === 'summary') drawEquityCurve(getFilteredTrades());
+      if (activeTab === 'risk') renderRiskSimulator();
+    });
+
+    window.onload = () => {
+      refreshAllViews();
+      switchTab('summary');
+      initBackendConnection();
+    };
+  </script>
+</body>
+</html>
