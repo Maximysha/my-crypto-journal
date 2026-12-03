@@ -291,6 +291,9 @@ def normalize_symbol(ticker: str) -> str:
     clean = ticker.upper().strip().replace("-", "").replace("_", "")
     if "/" in clean:
         return clean
+    if clean.endswith("USDC"):
+        base = clean[:-4]
+        return f"{base}/USDC:USDC"
     if clean.endswith("USDT"):
         base = clean[:-4]
         return f"{base}/USDT:USDT"
@@ -354,10 +357,13 @@ def aggregate_fills_to_trades(
     screener_cache: Dict[str, Dict[str, str]],
     account_balance: float,
 ) -> List[Dict[str, Any]]:
-    by_symbol: Dict[str, List[Dict[str, Any]]] = {}
+    by_bucket: Dict[str, List[Dict[str, Any]]] = {}
     for f in raw_fills:
         sym = f.get("symbol") or "UNKNOWN"
-        by_symbol.setdefault(sym, []).append(f)
+        info = f.get("info") or {}
+        pos_side = str(info.get("positionSide") or info.get("posSide") or "BOTH").upper()
+        bucket_key = f"{sym}||{pos_side}"
+        by_bucket.setdefault(bucket_key, []).append(f)
 
     result_trades: List[Dict[str, Any]] = []
     dep_base = max(account_balance, 100.0)
@@ -408,7 +414,7 @@ def aggregate_fills_to_trades(
 
         result_trades.append(
             {
-                "id": f"ex_{exchange_id}_{clean_ticker}_{open_ts}",
+                "id": f"ex_{exchange_id}_{clean_ticker}_{open_side}_{open_ts}",
                 "ticker": clean_ticker,
                 "category": "Скальпинг",
                 "side": open_side,
@@ -418,13 +424,15 @@ def aggregate_fills_to_trades(
                 "reasons": [],
                 "date": dt_open.strftime("%Y-%m-%d"),
                 "time": dt_open.strftime("%H:%M:%S"),
+                "openTs": open_ts,
+                "closeTs": close_ts,
                 "duration": format_duration_ms(dur_ms),
                 "depX": round(volume / dep_base, 1),
                 "screener": screener,
                 "entry": round(avg_entry, 6),
                 "exit": round(avg_exit, 6),
                 "pnl": round(net_pnl, 2),
-                "volume": round(volume),
+                "volume": volume,
                 "fee": round(total_fee, 4),
                 "description": "",
                 "conclusion": "",
@@ -435,8 +443,9 @@ def aggregate_fills_to_trades(
             }
         )
 
-    for sym, fills in by_symbol.items():
-        fills.sort(key=lambda x: x.get("timestamp") or 0)
+    for bucket_key, fills in by_bucket.items():
+        sym, pos_side = bucket_key.split("||", 1)
+        fills.sort(key=lambda x: (x.get("timestamp") or 0, str(x.get("id") or "")))
         clean_ticker = sym.split(":")[0].replace("/", "")
         screener = screener_cache.get(sym, {"natr": "1,25%", "vol24": "180 млн $", "range24": "7,4%"})
 
@@ -457,6 +466,8 @@ def aggregate_fills_to_trades(
             side = (fill.get("side") or "buy").lower()
             qty = float(fill.get("amount") or 0)
             price = float(fill.get("price") or 0)
+            if qty <= 0 or price <= 0:
+                continue
             cost = float(fill.get("cost") or (qty * price))
             fee_cost = float((fill.get("fee") or {}).get("cost") or 0)
 
@@ -472,7 +483,10 @@ def aggregate_fills_to_trades(
 
             signed = qty if side == "buy" else -qty
             if not cur_orders:
-                open_side = "LONG" if side == "buy" else "SHORT"
+                if pos_side in ("LONG", "SHORT"):
+                    open_side = pos_side
+                else:
+                    open_side = "LONG" if side == "buy" else "SHORT"
                 open_ts = ts
 
             is_opening = (open_side == "LONG" and side == "buy") or (open_side == "SHORT" and side == "sell")
@@ -533,7 +547,7 @@ def aggregate_fills_to_trades(
                 total_fee, realized_pnl_sum, cur_orders,
             )
 
-    result_trades.sort(key=lambda t: f"{t['date']} {t['time']}", reverse=True)
+    result_trades.sort(key=lambda t: t.get("openTs") or 0, reverse=True)
     return result_trades
 
 
@@ -1016,45 +1030,31 @@ def sync_exchange_trades(key_id: str, req: SyncRequest, user: Dict[str, Any] = D
                 if sym_fills_found:
                     screener_cache[sym] = fetch_screener_metrics(ex, sym)
         else:
-                try:
-                    income_rows = ex.fapiPrivateGetIncome({"limit": 100})
-                    for inc in income_rows:
-                        s_raw = str(inc.get("symbol") or "").strip().upper()
-                        if s_raw and s_raw.endswith("USDT"):
-                            discovered_raw_syms.add(s_raw)
-                except Exception:
-                    pass
-                try:
-                    acc_info = ex.fapiPrivateV2GetAccount()
-                    for pos in (acc_info.get("positions") or []):
-                        s_raw = str(pos.get("symbol") or "").strip().upper()
-                        if s_raw and s_raw.endswith("USDT") and (float(pos.get("positionAmt") or 0) != 0 or float(pos.get("initialMargin") or 0) > 0):
-                            discovered_raw_syms.add(s_raw)
-                except Exception:
-                    pass
-                if not discovered_raw_syms:
-                    discovered_raw_syms.update(["BTCUSDT", "ETHUSDT", "SOLUSDT"])
+            now_ms = int(time.time() * 1000)
+            since_ms = now_ms - 30 * 24 * 3600 * 1000
+            try:
+                cursor_since = since_ms
+                for _ in range(8):
+                    batch = ex.fetch_my_trades(since=cursor_since, limit=200)
+                    if not batch:
+                        break
+                    raw_fills.extend(batch)
+                    max_ts = max(int(b.get("timestamp") or 0) for b in batch)
+                    if len(batch) < 200 or max_ts <= cursor_since:
+                        break
+                    cursor_since = max_ts + 1
+            except Exception:
+                ex.load_markets()
+                for sym in (symbols_to_scan or ["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"])[:15]:
+                    if sym in ex.markets:
+                        try:
+                            raw_fills.extend(ex.fetch_my_trades(sym, since=since_ms, limit=200))
+                        except Exception:
+                            continue
 
-            for raw_sym in list(discovered_raw_syms)[:20]:
-                sym = normalize_symbol(raw_sym)
-                try:
-                    raw_list = ex.fapiPrivateGetUserTrades({"symbol": raw_sym, "limit": min(req.limit, 100)})
-                    for item in raw_list:
-                        qty = float(item.get("qty") or 0)
-                        price = float(item.get("price") or 0)
-                        raw_fills.append({
-                            "symbol": sym,
-                            "timestamp": int(item.get("time") or 0),
-                            "side": str(item.get("side") or "BUY").lower(),
-                            "amount": qty,
-                            "price": price,
-                            "cost": float(item.get("quoteQty") or (qty * price)),
-                            "fee": {"cost": float(item.get("commission") or 0)},
-                            "takerOrMaker": "maker" if item.get("maker") else "taker",
-                            "info": item,
-                        })
-                    if raw_list:
-                        screener_cache[sym] = fetch_screener_metrics(ex, sym)
+            seen_syms = {f.get("symbol") for f in raw_fills if f.get("symbol")}
+            for sym in list(seen_syms)[:20]:
+                screener_cache[sym] = fetch_screener_metrics(ex, sym)
                 except Exception as sym_err:
                     if "418" in str(sym_err) or "-1003" in str(sym_err):
                         raise HTTPException(status_code=429, detail="Общий IP Render временно в лимите Binance (418). Попробуй синхронизировать через пару минут.")
@@ -1144,14 +1144,16 @@ def get_open_positions(user: Dict[str, Any] = Depends(get_current_user)):
 
 
 @app.get("/api/candles")
-def get_historical_candles(exchange: str, ticker: str, tf: str = "1m", ts: int = 0):
+def get_historical_candles(exchange: str, ticker: str, tf: str = "1m", ts: int = 0, close_ts: int = 0):
     tf_map = {"1s": "1m", "1m": "1m", "5m": "5m", "1h": "1h", "4h": "4h", "D": "1d"}
     tf_ms_map = {"1m": 60_000, "5m": 300_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
 
     ccxt_tf = tf_map.get(tf, "1m")
     step_ms = tf_ms_map[ccxt_tf]
-    limit = 65
-    since = max(0, ts - int(step_ms * 28)) if ts > 0 else None
+    end_ref = close_ts if close_ts > ts else ts
+    span_candles = int((end_ref - ts) // step_ms) + 1 if (ts > 0 and end_ref > ts) else 2
+    limit = min(300, max(70, span_candles + 45))
+    since = max(0, ts - int(step_ms * 25)) if ts > 0 else None
 
     try:
         ex = build_exchange(exchange)
@@ -1167,7 +1169,10 @@ def get_historical_candles(exchange: str, ticker: str, tf: str = "1m", ts: int =
         entry_idx = 0
         if ts > 0:
             entry_idx = min(range(len(candles)), key=lambda i: abs(candles[i]["ts"] - ts))
-        exit_idx = min(len(candles) - 1, entry_idx + 2)
+        if close_ts > 0:
+            exit_idx = min(range(len(candles)), key=lambda i: abs(candles[i]["ts"] - close_ts))
+        else:
+            exit_idx = min(len(candles) - 1, entry_idx + 2)
         return {"candles": candles, "entryIdx": entry_idx, "exitIdx": exit_idx}
     except Exception:
         return {"candles": [], "entryIdx": 0, "exitIdx": 0}
